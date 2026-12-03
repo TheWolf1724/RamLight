@@ -71,9 +71,17 @@ class Interpretar(unittest.TestCase):
 
     def test_rechaza_redireccion_sin_cifrar(self):
         falsa = mock.Mock(geturl=lambda: "http://ejemplo/x")
-        with mock.patch("urllib.request.urlopen", return_value=falsa):
+        with mock.patch.object(act._ABRIDOR, "open", return_value=falsa):
             with self.assertRaises(act.ErrorActualizacion):
                 act._abrir(act.API, 1)
+
+    def test_rechaza_un_salto_intermedio_sin_cifrar(self):
+        peticion = act.urllib.request.Request(act.API)
+        with self.assertRaises(act.ErrorActualizacion):
+            act._SoloHttps().redirect_request(peticion, None, 302, "", {}, "http://x/y")
+        siguiente = act._SoloHttps().redirect_request(
+            peticion, None, 302, "", {}, "https://x/y")
+        self.assertEqual("https://x/y", siguiente.full_url)
 
 
 class Descargar(unittest.TestCase):
@@ -131,6 +139,25 @@ class Progreso(unittest.TestCase):
                 act.descargar(act.interpretar(release()), self.carpeta, anotar, cancelar)
         self.assertEqual([100], vistos)
         self.assertEqual([], os.listdir(self.carpeta))
+
+
+class DosInstancias(unittest.TestCase):
+    setUp, tearDown = Descargar.setUp, Descargar.tearDown
+
+    def test_un_instalador_en_uso_no_impide_descargar(self):
+        open(os.path.join(self.carpeta, "RamLight-1.0.0-instalador.exe"), "w").close()
+        with mock.patch.object(act.os, "remove", side_effect=PermissionError), \
+                mock.patch.object(act, "_abrir", return_value=Respuesta(CUERPO)):
+            ruta = act.descargar(act.interpretar(release()), self.carpeta)
+        self.assertTrue(os.path.exists(ruta))
+
+    def test_no_se_pisan_las_preferencias(self):
+        ruta = os.path.join(self.carpeta, "a.json")
+        primera, segunda = act.Estado(ruta), act.Estado(ruta)
+        primera.guardar(activado=False)
+        segunda.omitir()
+        self.assertFalse(act.Estado(ruta).activado)
+        self.assertTrue(act.Estado(ruta).omitida())
 
 
 class Instalar(unittest.TestCase):
@@ -230,6 +257,15 @@ class Aviso(unittest.TestCase):
         self.assertIn("9.0.0", self.titulo())
         self.assertFalse(self.visible())  # solo la ventana, no ventana y franja
 
+    def test_una_version_retirada_deja_de_anunciarse(self):
+        self.app.publicacion = act.interpretar(release("9.0.0"))
+        self.app.activar_actualizaciones(self.estado, comprobar=False)
+        with mock.patch.object(act, "consultar", return_value=None):
+            self.app.buscar_actualizaciones(manual=True)
+            self.esperar(lambda: not self.app.consultando)
+        self.app.cerrar_dialogo()
+        self.assertFalse(self.visible())
+
     def test_al_dia_no_avisa(self):
         with mock.patch.object(act, "consultar", return_value=None):
             self.app.activar_actualizaciones(self.estado)
@@ -319,6 +355,7 @@ class Aviso(unittest.TestCase):
             self.esperar(lambda: not self.app.descargando)
         instalar.assert_not_called()
         self.assertIsNone(self.app.dialogo)
+        self.assertTrue(self.visible())  # el aviso vuelve para reintentarlo
 
     def test_buscar_justo_despues_de_cancelar(self):
         self.preparar()

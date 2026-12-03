@@ -81,10 +81,22 @@ def interpretar(datos):
     return publicacion
 
 
+class _SoloHttps(urllib.request.HTTPRedirectHandler):
+    """Ningún salto intermedio de una redirección puede ir sin cifrar."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        if not newurl.startswith("https://"):
+            raise ErrorActualizacion("La descarga ha dejado de ser segura (sin HTTPS).")
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+_ABRIDOR = urllib.request.build_opener(_SoloHttps)
+
+
 def _abrir(url, espera):
     peticion = urllib.request.Request(url, headers={
         "User-Agent": "RamLight", "Accept": "application/vnd.github+json, */*"})
-    respuesta = urllib.request.urlopen(peticion, timeout=espera)  # nosemgrep
+    respuesta = _ABRIDOR.open(peticion, timeout=espera)  # nosemgrep
     # GitHub redirige a su almacén: la dirección final debe seguir cifrada.
     if not respuesta.geturl().startswith("https://"):
         respuesta.close()
@@ -115,12 +127,15 @@ def descargar(publicacion, carpeta, progreso=None, cancelar=None):
     if not publicacion.url:
         raise ErrorActualizacion("Esta versión no trae un instalador verificable.")
     destino = os.path.join(carpeta, nombre_instalador(publicacion.version))
-    parcial = destino + ".parte"
+    parcial = f"{destino}.{os.getpid()}.parte"  # uno por instancia
     try:
         os.makedirs(carpeta, exist_ok=True)
         for viejo in os.listdir(carpeta):  # solo instaladores propios anteriores
-            if re.fullmatch(r"RamLight-[\d.]+-instalador\.exe(\.parte)?", viejo):
-                os.remove(os.path.join(carpeta, viejo))
+            if re.fullmatch(r"RamLight-[\d.]+-instalador\.exe(\.\d+)?(\.parte)?", viejo):
+                try:
+                    os.remove(os.path.join(carpeta, viejo))
+                except OSError:
+                    pass  # lo está usando otra instancia
         huella, recibido = hashlib.sha256(), 0
         with _abrir(publicacion.url, 30) as respuesta, open(parcial, "wb") as fichero:
             while bloque := respuesta.read(1 << 16):
@@ -169,15 +184,19 @@ class Estado:
     def __init__(self, ruta, reloj=time.time):
         self.ruta, self.reloj = ruta, reloj
         self.datos = {}
+        self._releer()
+
+    def _releer(self):
         try:
-            with open(ruta, encoding="utf-8") as fichero:
+            with open(self.ruta, encoding="utf-8") as fichero:
                 leido = json.load(fichero)
             if isinstance(leido, dict):
-                self.datos = leido
+                self.datos.update(leido)
         except (OSError, ValueError):
             pass
 
     def guardar(self, **cambios):
+        self._releer()  # otra instancia puede haber guardado otra cosa
         self.datos.update(cambios)
         try:
             os.makedirs(os.path.dirname(self.ruta), exist_ok=True)

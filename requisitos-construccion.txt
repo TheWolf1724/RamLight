@@ -1,0 +1,2 @@
+# Solo para generar el exe; la aplicacion no tiene dependencias.
+pyinstaller==6.22.3

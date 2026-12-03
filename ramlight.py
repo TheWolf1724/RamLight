@@ -19,7 +19,7 @@ import memoria
 import tema
 
 # MAYOR.MEDIO.PEQUEÑO: 1.0.0 cambios grandes, 0.1.0 medios, 0.0.1 pequeños.
-VERSION = "1.2.0"
+VERSION = "1.2.1"
 INTERVALO_MS = 3000
 AQUI = os.path.dirname(os.path.abspath(__file__))
 # Instalado como exe, el registro va a una carpeta del usuario siempre escribible.
@@ -124,8 +124,11 @@ class Aplicacion:
     def _montar(self):
         self.tk.title("RamLight")
         self.escala = escala = self.tk.winfo_fpixels("1i") / 96
-        self.tk.geometry(f"{int(1100 * escala)}x{int(720 * escala)}")
-        self.tk.minsize(int(700 * escala), int(420 * escala))
+        # Nunca mayor que la pantalla (portátil 1920x1080 al 150 %).
+        ancho = min(int(1100 * escala), int(self.tk.winfo_screenwidth() * 0.9))
+        alto = min(int(720 * escala), int(self.tk.winfo_screenheight() * 0.85))
+        self.tk.geometry(f"{ancho}x{alto}")
+        self.tk.minsize(min(int(700 * escala), ancho), min(int(420 * escala), alto))
 
         barra = ttk.Frame(self.tk, padding=(6, 4), style="Barra.TFrame")
         barra.pack(fill="x")
@@ -177,6 +180,11 @@ class Aplicacion:
         desplazador.pack(side="right", fill="y")
         self.lista.pack(side="left", fill="both", expand=True)
 
+        # Hasta la primera lectura no hay a dónde ir.
+        for sin_datos in (self.btn_atras, self.btn_subir, self.btn_inicio):
+            sin_datos.state(["disabled"])
+        self.lista.focus_set()
+
         self.lienzo.bind("<Configure>", lambda e: self.dibujar())
         self.tk.bind("<Map>", self._restaurada)
         self.lienzo.bind("<Motion>", self._mover)
@@ -214,7 +222,8 @@ class Aplicacion:
             boton.configure(image=self.icono_barra(nombre))
         tema.barra_de_titulo(self.tk, nuevo == "oscuro")
         if self.acerca is not None and self.acerca.winfo_exists():
-            self.acerca.destroy()
+            self.acerca.configure(background=c["ventana"])
+            tema.barra_de_titulo(self.acerca, nuevo == "oscuro")
         if self.dialogo is not None:
             self.dialogo.pintar()
         if self.emergente is not None:
@@ -294,6 +303,9 @@ class Aplicacion:
             self.arbol = memoria.construir_arbol(memoria.leer_muestra())
         except Exception as error:
             self.error = f"Error al leer la memoria: {error}"
+            if "ontador" in str(error):
+                self.error += (". Los contadores de rendimiento de Windows se reparan "
+                               "con 'lodctr /R' como administrador.")
             self.estado.configure(text=self.error)
             self.registrar(traceback.format_exc())
             return
@@ -372,9 +384,17 @@ class Aplicacion:
                 self.lista.move(h.clave, "", posicion)
             else:
                 self.lista.insert("", posicion, iid=h.clave, **fila)
+        anterior = self.vista or ()
         if self.vista != self.claves:  # al cambiar de nivel, lista desde arriba
             self.vista = self.claves
             self.lista.yview_moveto(0)
+            # Al subir, el foco vuelve a la fila de la que se venía.
+            if len(anterior) > len(self.claves) and anterior[len(self.claves)] in vigentes:
+                self.lista.focus(anterior[len(self.claves)])
+                self.lista.see(anterior[len(self.claves)])
+        # Sin fila con foco, Tk ignora las flechas, Intro y la tecla de menú.
+        if hijos and self.lista.focus() not in vigentes:
+            self.lista.focus(hijos[0].clave)
 
     # ------------------------------------------------------------ gráfico
     def dibujar(self):
@@ -413,9 +433,20 @@ class Aplicacion:
         if self.puntero:
             self._resaltar(self._localizar(*self.puntero))
         elif self.fila_raton:
+            self.fila_raton = self._fila_bajo_puntero()
             self._resaltar_fila(self.fila_raton)
         else:
             self._resaltar(None)
+
+    def _fila_bajo_puntero(self):
+        x, y = self.tk.winfo_pointerxy()
+        try:
+            debajo = self.tk.winfo_containing(x, y)
+        except (KeyError, tk.TclError):  # ventanas internas de Tk sin objeto
+            return self.fila_raton
+        if debajo is not self.lista:
+            return self.fila_raton
+        return self.lista.identify_row(y - self.lista.winfo_rooty()) or None
 
     def _localizar(self, x, y):
         cx, cy, radio_centro, grosor = self.geometria
@@ -455,13 +486,14 @@ class Aplicacion:
             nombre, tam, detalle = senalado.nombre, senalado.bytes, senalado.detalle
         elif sector:
             nombre, tam = f"{sector.cuantos} elementos pequeños", sector.bytes
-            detalle = "Se ven uno a uno en la lista al entrar en su grupo."
+            detalle = ("Se ven uno a uno en la lista al entrar en su grupo."
+                       if sector.ruta else "Se ven uno a uno en la lista.")
         corto = nombre if len(nombre) <= 42 else nombre[:39] + "..."
         total = self.arbol.bytes
         if nodo is self.arbol and not (sector or fila):
             # En la vista general el total siempre es el 100 %: interesa el uso.
             usada = memoria.ocupada(self.arbol)
-            centro = (f"RAM en uso\n{memoria.formato(usada)} / {memoria.formato(total)}\n"
+            centro = (f"RAM ocupada\n{memoria.formato(usada)} / {memoria.formato(total)}\n"
                       f"{memoria.porcentaje(usada / total)} / 100 %")
         else:
             centro = (f"{corto}\n{memoria.formato(tam)}\n"
@@ -705,6 +737,9 @@ class Aplicacion:
         self.consulta_manual = False
         self.dialogo.destruir()
         self.dialogo = None
+        if (self.publicacion is not None and self.novedades is not None
+                and not self.novedades.omitida()):
+            self._avisar(f"Hay una versión nueva de RamLight: {self.publicacion.version}")
 
     def buscar_actualizaciones(self, manual=False):
         if self.novedades is None:
@@ -758,7 +793,10 @@ class Aplicacion:
                         ("Omitir por ahora", self.omitir_version)))
             elif not self.novedades.omitida():
                 self._avisar(f"Hay una versión nueva de RamLight: {publicacion.version}")
-        elif manual:
+            return
+        self.publicacion = None  # la que hubiera visto antes ya no está
+        self.aviso.pack_forget()
+        if manual:
             self._dialogo().mostrar("RamLight está al día",
                                     f"Tienes la última versión ({VERSION}).",
                                     botones=(cerrar,))
@@ -864,7 +902,19 @@ class Aplicacion:
         ventana.focus_set()
 
 
+def marcar_en_marcha(nombre="TheWolf1724.RamLight"):
+    """Mutex que consulta el desinstalador para no borrar con la aplicación abierta."""
+    try:
+        kernel32 = ctypes.WinDLL("kernel32", winmode=memoria.SOLO_SYSTEM32)
+        kernel32.CreateMutexW.restype = ctypes.c_void_p
+        kernel32.CreateMutexW.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.c_wchar_p]
+        return kernel32.CreateMutexW(None, False, nombre)  # vive lo que el proceso
+    except (AttributeError, OSError):
+        return None
+
+
 def main():
+    marcar_en_marcha()
     try:
         sys.stdout.reconfigure(encoding="utf-8")
         print(BANNER)

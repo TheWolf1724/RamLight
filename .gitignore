@@ -19,6 +19,9 @@ secrets.*
 *.token
 token.json
 .claude/settings.local.json
+*.parte
+Thumbs.db
+desktop.ini
 _copias/
 docs/memoria/
 preferencias.json

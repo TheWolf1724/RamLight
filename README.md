@@ -5,7 +5,29 @@ vistazo, en qué se está usando cada parte de la memoria.
 
 by TheWolf1724
 
-![RamLight con datos de ejemplo](docs/captura.png)
+![RamLight, vista general](docs/captura.png)
+
+Las imágenes usan datos de ejemplo.
+
+## Cómo funciona
+
+Cada anillo es un nivel: el centro es lo que estás mirando y, hacia fuera, su
+contenido repartido según lo que ocupa. Se entra en un sector con un clic y se
+vuelve por el centro.
+
+![Recorrido: de la vista general a las aplicaciones y vuelta](docs/recorrido.gif)
+
+La lista y los anillos van enlazados: al señalar una fila se marca su sector.
+
+![El navegador señalado en la lista y en los anillos](docs/resaltado.png)
+
+El tema claro u oscuro sigue al de Windows.
+
+![Tema claro](docs/claro.png)
+
+Las actualizaciones se descargan desde la propia aplicación, con su progreso.
+
+<img src="docs/actualizacion.png" alt="Ventana de descarga de una actualización" width="460">
 
 ## Instalación
 
@@ -15,7 +37,8 @@ ejecútalo. Se instala para tu usuario, sin permisos de administrador, con acces
 en el menú Inicio y desinstalador. No necesita Python.
 
 El instalador no está firmado: Windows puede mostrar un aviso de SmartScreen.
-Requiere Windows de 64 bits; probado en Windows 11.
+Requiere Windows 10 u 11 de 64 bits; probado en Windows 11. Para desinstalarlo,
+ciérralo antes.
 
 ## Uso
 
@@ -34,7 +57,8 @@ sector se señala su fila.
 | Tema, refresco automático, actualizaciones | Menú de los tres puntos |
 
 El tema sigue al color de Windows y cambia con él; en el menú se puede fijar
-claro u oscuro. Los cuadros de confirmación son los de Windows.
+claro u oscuro. Las ventanas de RamLight (actualizaciones, confirmaciones y Acerca
+de) se abren en el centro de la aplicación, en la pantalla donde esté.
 
 ## Qué muestra
 
@@ -56,38 +80,49 @@ claro u oscuro. Los cuadros de confirmación son los de Windows.
 
 ## Finalizar procesos
 
-Pide confirmación y muestra la ruta del ejecutable. Está desactivado para los
-procesos de otras sesiones de usuario, los servicios y procesos de la sesión 0,
-los procesos esenciales de Windows y los marcados como críticos.
+Pide confirmación, con **Cancelar** seleccionado, y muestra la ruta del
+ejecutable. Está desactivado para los procesos de otras sesiones de usuario, los
+servicios y procesos de la sesión 0, los procesos esenciales de Windows y los
+marcados como críticos.
 
 ## Actualizaciones
 
-Al abrir, como mucho una vez al día, RamLight pregunta a GitHub por la última
-publicación. No envía datos tuyos ni usa credenciales. Si hay una versión nueva
-muestra un aviso en la ventana. **Actualizar** abre una ventana con el progreso de
-la descarga, que se puede cancelar, y el paso de instalación; al terminar,
-RamLight se cierra y vuelve a abrirse. Solo instala si lo pides y si el tamaño y el SHA-256 de la descarga
-coinciden con los publicados. En el menú de los tres puntos puedes buscar en el
-momento (el resultado sale en esa ventana, con **Actualizar**, **Ver novedades** y
-**Omitir por ahora**) o desactivar la búsqueda al abrir.
+Al abrir, como mucho una vez al día (si falla, reintenta pasada una hora),
+RamLight pregunta a GitHub por la última publicación. No envía datos tuyos ni usa
+credenciales.
+
+- Si encuentra una versión nueva, muestra un aviso en la ventana con
+  **Actualizar**, **Ver novedades** y **Omitir por ahora** (24 horas).
+- En el menú de los tres puntos puedes buscar en el momento (el resultado sale en
+  una ventana propia) o desactivar la búsqueda al abrir.
+- **Actualizar** enseña el progreso de la descarga, que se puede cancelar, y el
+  paso de instalación. Al terminar, RamLight se cierra y vuelve a abrirse.
+
+Solo instala si lo pides y si el tamaño y el SHA-256 de la descarga coinciden con
+los publicados.
 
 La huella protege la descarga frente a daños o cambios en el camino; como el
 instalador no está firmado, la confianza última está en la cuenta que publica.
 
-## Errores
+## Datos y errores
 
-Se muestran en la ventana y se apuntan en `%LOCALAPPDATA%\RamLight\ramlight.log`
-(junto al código si se ejecuta desde él). El registro puede incluir rutas de tu
-equipo.
+Instalado, RamLight guarda en `%LOCALAPPDATA%\RamLight` sus preferencias
+(`preferencias.json`, `actualizaciones.json`), las descargas de actualizaciones y
+el registro de fallos `ramlight.log`; al desinstalar se borran. Ejecutado desde el
+código, esos ficheros quedan junto a él.
+
+Los errores se muestran en la ventana y se apuntan en el registro, que puede
+incluir rutas de tu equipo.
 
 ## Desarrollo
 
-Python 3.10 o posterior, sin dependencias para ejecutar.
+Python 3.12 (la versión con la que se prueba), sin dependencias para ejecutar.
 
     python ramlight.py
     python -m unittest test_ramlight test_actualizaciones
 
-Generar el `.exe` y el instalador (necesita PyInstaller e Inno Setup 6):
+Generar el `.exe` y el instalador (necesita Inno Setup 6 y PyInstaller, con
+`pip install -r requisitos-construccion.txt`):
 
     powershell -ExecutionPolicy Bypass -File construir.ps1
 
@@ -98,7 +133,7 @@ Versiones `MAYOR.MEDIO.PEQUEÑO`: 1.0.0 para cambios grandes, 0.1.0 para medios 
 0.0.1 para pequeños.
 
 Los iconos de la interfaz se regeneran con `python herramientas/iconos.py`
-(necesita Pillow).
+(necesita Pillow). Las imágenes de este README, con `python docs/capturas.py`.
 
 ## Licencia
 

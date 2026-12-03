@@ -294,6 +294,36 @@ class Diseno(unittest.TestCase):
             self.app.emergente.botones.winfo_children()[1].invoke()
         finalizar.assert_called_once_with(p.proceso)
 
+    def test_marca_de_aplicacion_abierta(self):
+        import ctypes
+        nombre = f"RamLightPruebaMutex{os.getpid()}"
+        self.assertTrue(ramlight.marcar_en_marcha(nombre))
+        kernel32 = ctypes.WinDLL("kernel32")
+        kernel32.OpenMutexW.restype = ctypes.c_void_p
+        self.assertTrue(kernel32.OpenMutexW(0x100000, False, nombre))
+
+    def test_teclado_sin_tocar_el_raton(self):
+        lista = self.app.lista
+        self.assertEqual("uso", lista.focus())
+        self.app._abrir_fila(None)
+        self.assertEqual(("uso",), self.app.claves)
+        self.assertEqual("apps", lista.focus())
+        self.app.subir()
+        self.assertEqual("uso", lista.focus())
+
+    def test_acerca_de_sobrevive_al_cambio_de_tema(self):
+        self.app.elegir_tema("claro")
+        self.app.acerca_de()
+        self.app.elegir_tema("oscuro")
+        self.assertTrue(self.app.acerca.winfo_exists())
+
+    def test_sin_contadores_se_explica_y_no_se_navega(self):
+        memoria.leer_muestra = mock.Mock(side_effect=OSError("Contador no disponible"))
+        with mock.patch.object(ramlight.Aplicacion, "registrar"):  # sin escribir el log
+            app = ramlight.Aplicacion(tk.Toplevel(self.raiz))
+        self.assertIn("lodctr", app.estado.cget("text"))
+        self.assertTrue(app.btn_subir.instate(["disabled"]))
+
     def test_version_de_tres_numeros(self):
         self.assertRegex(ramlight.VERSION, r"^\d+\.\d+\.\d+$")
 
@@ -331,7 +361,9 @@ class Diseno(unittest.TestCase):
 
     def test_el_resaltado_sobrevive_al_refresco(self):
         self.app.fila_raton = "uso"
-        self.app.actualizar()
+        # Sin depender de dónde esté el ratón de verdad al ejecutar las pruebas.
+        with mock.patch.object(self.app, "_fila_bajo_puntero", return_value="uso"):
+            self.app.actualizar()
         self.assertEqual(self.app.lista.tag_has("encima"), ("uso",))
 
     def test_atras_y_vista_general(self):

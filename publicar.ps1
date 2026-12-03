@@ -11,9 +11,13 @@ $ProgressPreference = 'SilentlyContinue'
 $repo = 'TheWolf1724/RamLight'
 $url = "https://github.com/$repo.git"
 
+# Antes de enviar o borrar nada: si no parece un token, es otro fichero.
+$token = "$(Get-Content -LiteralPath $FicheroToken -Raw)".Trim()
+if ($token -cnotmatch '^(github_pat_|ghp_)[A-Za-z0-9_]{20,}$') {
+    throw 'El fichero no contiene un token de GitHub; no se ha enviado ni borrado.'
+}
+
 try {
-    $token = (Get-Content -LiteralPath $FicheroToken -Raw).Trim()
-    if (-not $token) { throw 'El fichero del token está vacío.' }
     $version = (Select-String -Path ramlight.py -Pattern '^VERSION = "(.+)"').Matches[0].Groups[1].Value
     $etiqueta = "v$version"
     if (git status --porcelain) { throw 'Hay cambios sin commit.' }
@@ -23,8 +27,20 @@ try {
                     'User-Agent' = 'RamLight' }
     $api = "https://api.github.com/repos/$repo"
     $previas = Invoke-RestMethod -Uri "$api/releases?per_page=100" -Headers $cabeceras
-    if ($previas | Where-Object { $_.tag_name -eq $etiqueta }) {
-        throw "Ya existe la release $etiqueta. Sube VERSION en ramlight.py."
+    foreach ($previa in @($previas | Where-Object { $_.tag_name -eq $etiqueta })) {
+        if (-not $previa.draft) {
+            throw "Ya existe la release $etiqueta. Sube VERSION en ramlight.py."
+        }
+        # Borrador de un intento a medias: se rehace.
+        $null = Invoke-RestMethod -Method Delete -Uri "$api/releases/$($previa.id)" -Headers $cabeceras
+    }
+    # Una etiqueta antigua haría que la release apuntara a otro commit.
+    $remota = git -c credential.helper= ls-remote --tags $url "refs/tags/$etiqueta"
+    if ($LASTEXITCODE) { throw 'No se han podido consultar las etiquetas de GitHub.' }
+    if ($remota) { throw "La etiqueta $etiqueta ya existe en GitHub." }
+    if (git remote | Where-Object { $_ -eq 'origin' }) {
+        $origen = git remote get-url --push origin
+        if ($origen -ne $url) { throw "origin apunta a otro repositorio: $origen" }
     }
 
     $env:PYTHONDONTWRITEBYTECODE = '1'

@@ -2,7 +2,13 @@
 ; Autor: TheWolf1724
 ; Se compila con construir.ps1, que pasa la versión.
 
+; Mutex que crea la aplicación (ramlight.marcar_en_marcha).
+#define Mutex "TheWolf1724.RamLight"
+
 [Setup]
+; Python 3.12 no arranca en Windows anteriores.
+MinVersion=10.0
+SetupMutex=RamLightSetup
 AppId={{47FEB88D-0A7D-4090-B093-C80C6DE0D772}
 AppName=RamLight
 AppVersion={#Version}
@@ -38,11 +44,13 @@ Name: "escritorio"; Description: "{cm:CreateDesktopIcon}"; Flags: unchecked
 
 [InstallDelete]
 ; Restos de una versión anterior que podrían cargarse junto a la nueva.
-Type: filesandordirs; Name: "{app}\_internal"
+Type: filesandordirs; Name: "{app}\_internal"; Check: YaEstabaRamLight
 
 [Files]
 Source: "dist\RamLight\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "LICENSE"; DestDir: "{app}"
+; Python y las bibliotecas que van dentro (Tcl/Tk, OpenSSL...). La pasa construir.ps1.
+Source: "{#LicenciaPython}"; DestDir: "{app}\licencias"; DestName: "PYTHON-LICENSE.txt"
 Source: "recursos\ICONO-LICENCIA.txt"; DestDir: "{app}\licencias"
 Source: "recursos\LGPL-3.0.txt"; DestDir: "{app}\licencias"
 Source: "recursos\GPL-3.0.txt"; DestDir: "{app}\licencias"
@@ -65,6 +73,12 @@ begin
   for I := 1 to ParamCount do
     if CompareText(ParamStr(I), '/RELANZAR') = 0 then
       Result := True;
+end;
+
+// Con /DIR= la carpeta puede ser la de otro programa: solo se limpia la propia.
+function YaEstabaRamLight: Boolean;
+begin
+  Result := FileExists(ExpandConstant('{app}\RamLight.exe'));
 end;
 
 // Al actualizar, la ventana de progreso sale donde estaba RamLight.
@@ -93,6 +107,15 @@ procedure CurInstallProgressChanged(CurProgress, MaxProgress: Integer);
 begin
   if CurProgress = 0 then
     Colocar;
+end;
+
+// No se usa AppMutex: al actualizar, la aplicación aún vive unos segundos.
+function InitializeUninstall: Boolean;
+begin
+  Result := True;
+  while Result and CheckForMutexes('{#Mutex}') do
+    Result := SuppressibleMsgBox('Cierra RamLight para poder desinstalarlo.',
+                                 mbError, MB_OKCANCEL, IDCANCEL) = IDOK;
 end;
 
 [UninstallDelete]
