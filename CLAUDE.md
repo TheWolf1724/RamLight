@@ -7,6 +7,11 @@ Repositorio público: https://github.com/TheWolf1724/RamLight
 - Ejecutar: `python ramlight.py` o doble clic en `RamLight.pyw`.
 - Probar: `python -m unittest test_ramlight test_actualizaciones` (sin red; lanza
   y finaliza un Python hijo propio).
+- Versiones (decisión del usuario): `MAYOR.MEDIO.PEQUEÑO`; grande 1.0.0, medio 0.1.0,
+  pequeño 0.0.1. Subir `VERSION` antes de cada publicación.
+- Diseño: parecido a Filelight (lista a la izquierda con iconos, resaltado enlazado
+  con el anillo, paleta Breeze). `tema.py` claro/oscuro; iconos propios generados por
+  `herramientas/iconos.py` en `recursos/iconos/`.
 - `memoria.py` lectura (NtQuerySystemInformation, PDH, SCM) y árbol; `anillos.py`
   geometría y color; `acciones.py` ubicación y finalizar; `actualizaciones.py`
   releases de GitHub; `ramlight.py` ventana.

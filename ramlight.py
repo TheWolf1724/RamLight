@@ -15,8 +15,10 @@ import acciones
 import actualizaciones
 import anillos
 import memoria
+import tema
 
-VERSION = "1.0.0"
+# MAYOR.MEDIO.PEQUEÑO: 1.0.0 cambios grandes, 0.1.0 medios, 0.0.1 pequeños.
+VERSION = "1.1.0"
 INTERVALO_MS = 3000
 AQUI = os.path.dirname(os.path.abspath(__file__))
 # Instalado como exe, el registro va a una carpeta del usuario siempre escribible.
@@ -25,6 +27,7 @@ CARPETA_REGISTRO = (os.path.join(os.environ.get("LOCALAPPDATA", AQUI), "RamLight
 REGISTRO = os.path.join(CARPETA_REGISTRO, "ramlight.log")
 # PyInstaller deja los recursos junto a los módulos, igual que en el código fuente.
 ICONO = os.path.join(AQUI, "recursos", "ramlight.ico")
+ICONOS = os.path.join(AQUI, "recursos", "iconos")
 REGISTRO_MAXIMO = 256 * 1024
 
 BANNER = "\n".join((
@@ -37,12 +40,39 @@ BANNER = "\n".join((
 ))
 
 
+def icono_de(nodo):
+    """Nombre del icono de un nodo: carpeta si tiene contenido, ficha si no."""
+    clave = nodo.clave
+    p = nodo.proceso
+    if p:
+        simbolo = "servicio" if p.sesion == 0 or p.servicios else "programa"
+    elif clave in ("uso", "modificada", "libre", "reservada", "apps", "sistema",
+                   "comprimida", "grafica", "npu", "nucleo", "compartida"):
+        simbolo = clave
+    elif clave.startswith("espera"):
+        simbolo = "espera"
+    elif clave.startswith(("apps:", "sistema:")):
+        simbolo = "grupo"
+    elif clave.endswith(":resto"):
+        simbolo = "compartida"
+    else:
+        simbolo = "nucleo"
+    return f"{'carpeta' if nodo.hijos else 'ficha'}_{simbolo}"
+
+
 class Aplicacion:
-    def __init__(self, raiz_tk):
+    def __init__(self, raiz_tk, preferencias=None):
         self.tk = raiz_tk
+        self.preferencias = preferencias or tema.Preferencias()
+        self.tema = None          # "claro" u "oscuro" ya aplicado
+        self.opcion_tema = tk.StringVar(raiz_tk, self.preferencias.tema)
+        self.imagenes = {}        # nombre -> PhotoImage (Tk no las retiene)
+        self.menus = []
+        self.fila_raton = None    # fila de la lista bajo el puntero
+        self.resaltados = []
         self.arbol = None
         self.claves = ()          # nodo mostrado en el centro
-        self.atras, self.adelante = [], []
+        self.atras = []
         self.sectores = []
         self.arcos = {}           # id(sector) -> elemento del lienzo
         self.bajo_raton = None
@@ -61,34 +91,56 @@ class Aplicacion:
         # Con pythonw no hay consola: los fallos van al registro y a la barra.
         self.tk.report_callback_exception = self._fallo
         self._montar()
+        self.aplicar_tema()
         self.actualizar()
         self.tk.after(INTERVALO_MS, self._ciclo)
 
     # ------------------------------------------------------------ interfaz
+    def imagen(self, nombre, tamanos):
+        """PhotoImage del icono, en el tamaño que corresponde a la pantalla."""
+        lado = min(tamanos, key=lambda t: abs(t - tamanos[0] * self.escala * self._base))
+        ruta = os.path.join(ICONOS, f"{nombre}_{lado}.png")
+        if ruta not in self.imagenes:
+            try:
+                self.imagenes[ruta] = tk.PhotoImage(master=self.tk, file=ruta)
+            except tk.TclError:
+                self.imagenes[ruta] = ""  # sin el fichero, sin icono
+        return self.imagenes[ruta]
+
+    def icono_lista(self, nombre):
+        self._base = 32 / 32
+        return self.imagen(nombre, (32, 40, 48, 64))
+
+    def icono_barra(self, nombre):
+        self._base = 1.0
+        return self.imagen(f"barra_{nombre}_{self.tema}", (16, 20, 24, 32))
+
     def _montar(self):
         self.tk.title("RamLight")
-        escala = self.tk.winfo_fpixels("1i") / 96
+        self.escala = escala = self.tk.winfo_fpixels("1i") / 96
         self.tk.geometry(f"{int(1100 * escala)}x{int(720 * escala)}")
-        self.tk.minsize(int(640 * escala), int(420 * escala))
-        ttk.Style().configure("Treeview", rowheight=int(22 * escala))
+        self.tk.minsize(int(700 * escala), int(420 * escala))
 
-        barra = ttk.Frame(self.tk, padding=(6, 4))
+        barra = ttk.Frame(self.tk, padding=(6, 4), style="Barra.TFrame")
         barra.pack(fill="x")
-        self.btn_atras = ttk.Button(barra, text="Atrás", command=self.ir_atras)
-        self.btn_adelante = ttk.Button(barra, text="Adelante", command=self.ir_adelante)
-        self.btn_subir = ttk.Button(barra, text="Subir", command=self.subir)
-        for b in (self.btn_atras, self.btn_adelante, self.btn_subir):
-            b.pack(side="left", padx=(0, 4))
-        ttk.Button(barra, text="Actualizar", command=self.actualizar).pack(
-            side="left", padx=(8, 4))
-        ttk.Checkbutton(barra, text="Automático", variable=self.automatico).pack(
-            side="left")
-        ttk.Button(barra, text="Acerca de", command=self.acerca_de).pack(side="right")
-        self.resumen = ttk.Label(barra)
-        self.resumen.pack(side="right", padx=12)
+
+        def boton(texto, orden, lado, **margen):
+            b = ttk.Button(barra, text=texto, command=orden, compound="left",
+                           style="Barra.TButton")
+            b.pack(side=lado, **margen)
+            return b
+
+        self.btn_atras = boton("Atrás", self.ir_atras, "left")
+        self.resumen = ttk.Label(barra, style="Barra.TLabel")
+        self.resumen.pack(side="left", padx=12)
+        # De derecha a izquierda, en el orden de Filelight.
+        self.btn_menu = boton("", self.mostrar_menu, "right")
+        self.btn_refrescar = boton("Refrescar", self.actualizar, "right")
+        self.btn_inicio = boton("Vista general", self.ir_inicio, "right")
+        self.btn_subir = boton("Subir", self.subir, "right")
 
         # Aviso de versión nueva; solo se coloca cuando la hay.
-        self.aviso = ttk.Frame(self.tk, padding=(6, 2), relief="groove")
+        self.aviso = ttk.Frame(self.tk, padding=(6, 3))
         self.aviso_texto = ttk.Label(self.aviso)
         self.aviso_texto.pack(side="left")
         self.btn_omitir = ttk.Button(self.aviso, text="Omitir por ahora",
@@ -100,24 +152,20 @@ class Aplicacion:
                                        command=self.actualizar_programa)
         self.btn_instalar.pack(side="right")
 
-        self.migas = ttk.Frame(self.tk, padding=(6, 0))
+        self.migas = ttk.Frame(self.tk, padding=(6, 2))
         self.migas.pack(fill="x")
-        self.estado = ttk.Label(self.tk, anchor="w", padding=(6, 3))
+        self.estado = ttk.Label(self.tk, anchor="w", padding=(8, 4), style="Tenue.TLabel")
         self.estado.pack(side="bottom", fill="x")
 
         panel = ttk.PanedWindow(self.tk, orient="horizontal")
-        panel.pack(fill="both", expand=True, padx=6, pady=4)
-        self.lienzo = tk.Canvas(panel, background="#ffffff", highlightthickness=0)
-        panel.add(self.lienzo, weight=3)
+        panel.pack(fill="both", expand=True)
         marco = ttk.Frame(panel)
         panel.add(marco, weight=2)
-        self.lista = ttk.Treeview(marco, columns=("tam", "pct"), selectmode="browse")
-        self.lista.heading("#0", text="Nombre")
-        self.lista.heading("tam", text="Tamaño")
-        self.lista.heading("pct", text="%")
-        self.lista.column("#0", width=int(220 * escala))
-        self.lista.column("tam", width=int(90 * escala), anchor="e", stretch=False)
-        self.lista.column("pct", width=int(60 * escala), anchor="e", stretch=False)
+        self.lienzo = tk.Canvas(panel, highlightthickness=0,
+                                width=int(640 * escala))
+        panel.add(self.lienzo, weight=3)
+        self.lista = ttk.Treeview(marco, show="tree", selectmode="browse")
+        self.lista.column("#0", width=int(330 * escala))
         desplazador = ttk.Scrollbar(marco, command=self.lista.yview)
         self.lista.configure(yscrollcommand=desplazador.set)
         desplazador.pack(side="right", fill="y")
@@ -129,6 +177,8 @@ class Aplicacion:
         self.lienzo.bind("<Leave>", self._salir)
         self.lienzo.bind("<Button-1>", self._clic)
         self.lienzo.bind("<Button-3>", self._menu_lienzo)
+        self.lista.bind("<Motion>", self._mover_lista)
+        self.lista.bind("<Leave>", self._salir_lista)
         self.lista.bind("<Double-1>", self._doble_clic)
         self.lista.bind("<Return>", self._abrir_fila)
         self.lista.bind("<Button-3>", self._menu_lista)
@@ -136,9 +186,80 @@ class Aplicacion:
         self.lista.bind("<Shift-F10>", self._menu_teclado)
         self.lista.bind("<<TreeviewSelect>>", self._fila_elegida)
         self.tk.bind("<Alt-Left>", lambda e: self.ir_atras())
-        self.tk.bind("<Alt-Right>", lambda e: self.ir_adelante())
+        self.tk.bind("<Alt-Home>", lambda e: self.ir_inicio())
         self.tk.bind("<BackSpace>", lambda e: self.subir())
         self.tk.bind("<F5>", lambda e: self.actualizar())
+
+    # ------------------------------------------------------------ tema
+    def aplicar_tema(self):
+        nuevo = tema.efectivo(self.preferencias.tema)
+        if nuevo == self.tema:
+            return
+        self.tema = nuevo
+        c = self.colores = tema.PALETAS[nuevo]
+        tema.estilos(c, self.escala)
+        self.tk.configure(background=c["ventana"])
+        self.lienzo.configure(background=c["vista"])
+        self.lista.tag_configure("encima", background=c["encima"])
+        for boton, nombre in ((self.btn_atras, "atras"), (self.btn_subir, "subir"),
+                              (self.btn_inicio, "inicio"),
+                              (self.btn_refrescar, "refrescar"),
+                              (self.btn_menu, "menu")):
+            boton.configure(image=self.icono_barra(nombre))
+        tema.barra_de_titulo(self.tk, nuevo == "oscuro")
+        if self.acerca is not None and self.acerca.winfo_exists():
+            self.acerca.destroy()
+        self.dibujar()
+
+    def elegir_tema(self, opcion):
+        self.preferencias.guardar_tema(opcion)
+        self.opcion_tema.set(opcion)
+        self.aplicar_tema()
+
+    def nuevo_menu(self, padre=None):
+        c = self.colores
+        return tk.Menu(padre or self.tk, tearoff=False, background=c["barra"],
+                       foreground=c["texto"], activebackground=c["acento"],
+                       activeforeground=c["sobre_acento"], selectcolor=c["texto"],
+                       disabledforeground=c["tenue"])
+
+    def menu_principal(self):
+        """Menú de los tres puntos."""
+        menu = self.nuevo_menu()
+        temas = self.nuevo_menu(menu)
+        for texto, opcion in (("Como el sistema", "sistema"), ("Claro", "claro"),
+                              ("Oscuro", "oscuro")):
+            temas.add_radiobutton(label=texto, value=opcion, variable=self.opcion_tema,
+                                  command=lambda o=opcion: self.elegir_tema(o))
+        menu.add_cascade(label="Tema", menu=temas)
+        menu.add_checkbutton(label="Refresco automático (3 s)", variable=self.automatico)
+        if self.novedades is not None:
+            menu.add_separator()
+            menu.add_command(label="Buscar actualizaciones ahora",
+                             command=lambda: self.buscar_actualizaciones(manual=True))
+            self.al_abrir = tk.BooleanVar(self.tk, self.novedades.activado)
+            menu.add_checkbutton(
+                label="Buscar actualizaciones al abrir", variable=self.al_abrir,
+                command=lambda: self.novedades.guardar(activado=self.al_abrir.get()))
+        menu.add_separator()
+        menu.add_command(label="Acerca de RamLight", command=self.acerca_de)
+        return menu
+
+    def mostrar_menu(self):
+        b = self.btn_menu
+        self._desplegar(self.menu_principal(), b.winfo_rootx(),
+                        b.winfo_rooty() + b.winfo_height())
+
+    def _desplegar(self, menu, x, y):
+        # Mientras el menú está abierto no se redibuja.
+        self.menu_abierto = True
+        try:
+            menu.tk_popup(x, y)
+        finally:
+            menu.grab_release()
+            self.menu_abierto = False
+            # En diferido: la orden elegida puede ejecutarse después.
+            self.tk.after(500, menu.destroy)
 
     # ------------------------------------------------------------ datos
     def _restaurada(self, e):
@@ -148,6 +269,8 @@ class Aplicacion:
 
     def _ciclo(self):
         try:
+            if not self.menu_abierto:
+                self.aplicar_tema()  # por si Windows ha cambiado de color
             # Minimizada no se ve nada: no se gasta CPU.
             if (self.automatico.get() and not self.menu_abierto
                     and self.tk.state() != "iconic"):
@@ -205,8 +328,8 @@ class Aplicacion:
         self._llenar_lista(camino[-1])
         self.dibujar()
         self.btn_atras.state(["!disabled" if self.atras else "disabled"])
-        self.btn_adelante.state(["!disabled" if self.adelante else "disabled"])
-        self.btn_subir.state(["!disabled" if self.claves else "disabled"])
+        for boton in (self.btn_subir, self.btn_inicio):
+            boton.state(["!disabled" if self.claves else "disabled"])
 
     def _pintar_migas(self, camino):
         textos = (self.claves, [n.nombre for n in camino])
@@ -217,8 +340,8 @@ class Aplicacion:
             hijo.destroy()
         for i, nodo in enumerate(camino):
             if i:
-                ttk.Label(self.migas, text=">").pack(side="left")
-            ttk.Button(self.migas, text=nodo.nombre, style="Toolbutton",
+                ttk.Label(self.migas, text=">", style="Tenue.TLabel").pack(side="left")
+            ttk.Button(self.migas, text=nodo.nombre, style="Miga.TButton",
                        command=lambda r=self.claves[:i]: self.ir(r)).pack(side="left")
 
     def _llenar_lista(self, nodo):
@@ -229,13 +352,16 @@ class Aplicacion:
         if sobran:
             self.lista.delete(*sobran)
         for posicion, h in enumerate(hijos):
-            texto = h.nombre + (f"  [{len(h.hijos)}]" if h.hijos else "")
-            valores = (memoria.formato(h.bytes), memoria.porcentaje(h.bytes / nodo.bytes))
+            segunda = f"{memoria.formato(h.bytes)}  ·  {memoria.porcentaje(h.bytes / nodo.bytes)}"
+            if h.hijos:
+                segunda += f"  ·  {len(h.hijos)} elementos"
+            fila = {"text": f"  {h.nombre}\n  {segunda}",
+                    "image": self.icono_lista(icono_de(h))}
             if self.lista.exists(h.clave):
-                self.lista.item(h.clave, text=texto, values=valores)
+                self.lista.item(h.clave, **fila)
                 self.lista.move(h.clave, "", posicion)
             else:
-                self.lista.insert("", posicion, iid=h.clave, text=texto, values=valores)
+                self.lista.insert("", posicion, iid=h.clave, **fila)
         if self.vista != self.claves:  # al cambiar de nivel, lista desde arriba
             self.vista = self.claves
             self.lista.yview_moveto(0)
@@ -255,50 +381,74 @@ class Aplicacion:
         self.geometria = (cx, cy, radio_centro, grosor)
         self.sectores = anillos.calcular_sectores(nodo)
         # De fuera hacia dentro: cada anillo tapa el interior del anterior.
+        c = self.colores
+        oscuro = self.tema == "oscuro"
         for s in sorted(self.sectores, key=lambda s: -s.nivel):
             r = radio_centro + grosor * s.nivel
             caja = (cx - r, cy - r, cx + r, cy + r)
+            forma = {"fill": anillos.color(s, oscuro=oscuro), "outline": c["vista"]}
             if s.extension >= 359.9:
-                arco = self.lienzo.create_oval(
-                    *caja, fill=anillos.color(s), outline="#ffffff")
+                arco = self.lienzo.create_oval(*caja, **forma)
             else:
                 arco = self.lienzo.create_arc(
-                    *caja, start=s.inicio, extent=s.extension, style="pieslice",
-                    fill=anillos.color(s), outline="#ffffff")
+                    *caja, start=s.inicio, extent=s.extension, style="pieslice", **forma)
             self.arcos[id(s)] = arco
         self.lienzo.create_oval(cx - radio_centro, cy - radio_centro,
                                 cx + radio_centro, cy + radio_centro,
-                                fill="#ffffff", outline="#cccccc")
+                                fill=c["vista"], outline=c["borde"])
         self.texto_centro = self.lienzo.create_text(
-            cx, cy, justify="center", width=radio_centro * 1.7, fill="#202020")
+            cx, cy, justify="center", width=radio_centro * 1.7, fill=c["texto"])
         self.bajo_raton = None
-        self._resaltar(self._localizar(*self.puntero) if self.puntero else None)
+        self.resaltados = []
+        if self.puntero:
+            self._resaltar(self._localizar(*self.puntero))
+        elif self.fila_raton:
+            self._resaltar_fila(self.fila_raton)
+        else:
+            self._resaltar(None)
 
     def _localizar(self, x, y):
         cx, cy, radio_centro, grosor = self.geometria
         return anillos.sector_en(self.sectores, x - cx, y - cy, radio_centro, grosor)
 
-    def _resaltar(self, objetivo):
+    def _resaltar(self, objetivo, fila=None):
+        """Señala a la vez el sector del anillo y su fila de la lista."""
         if self.arbol is None:
             return
-        if isinstance(self.bajo_raton, anillos.Sector):
-            self.lienzo.itemconfigure(self.arcos[id(self.bajo_raton)],
-                                      fill=anillos.color(self.bajo_raton))
+        oscuro = self.tema == "oscuro"
+        for s in self.resaltados:
+            self.lienzo.itemconfigure(self.arcos[id(s)], width=1,
+                                      outline=self.colores["vista"],
+                                      fill=anillos.color(s, oscuro=oscuro))
+        self.resaltados = []
         self.bajo_raton = objetivo
+        sector = objetivo if isinstance(objetivo, anillos.Sector) else None
+        if sector:
+            # El sector y todo lo que cuelga de él.
+            largo = len(sector.ruta)
+            self.resaltados = [
+                s for s in self.sectores
+                if s is sector or (sector.nodo and s.nivel > sector.nivel
+                                   and s.ruta[:largo] == sector.ruta)]
+            for s in self.resaltados:
+                self.lienzo.itemconfigure(self.arcos[id(s)],
+                                          fill=anillos.color(s, True, oscuro))
+            self.lienzo.itemconfigure(self.arcos[id(sector)], width=2,
+                                      outline=self.colores["texto"])
+        clave = fila.clave if fila else (sector.ruta[0] if sector and sector.ruta else None)
+        self._marcar_fila(clave)
+
         nodo = self.centro()[-1]
         nombre, tam, detalle = nodo.nombre, nodo.bytes, nodo.detalle
-        if isinstance(objetivo, anillos.Sector):
-            self.lienzo.itemconfigure(self.arcos[id(objetivo)],
-                                      fill=anillos.color(objetivo, True))
-            tam = objetivo.bytes
-            if objetivo.nodo:
-                nombre, detalle = objetivo.nodo.nombre, objetivo.nodo.detalle
-            else:
-                nombre = f"{objetivo.cuantos} elementos pequeños"
-                detalle = "Se ven uno a uno en la lista al entrar en su grupo."
+        senalado = fila or (sector.nodo if sector else None)
+        if senalado:
+            nombre, tam, detalle = senalado.nombre, senalado.bytes, senalado.detalle
+        elif sector:
+            nombre, tam = f"{sector.cuantos} elementos pequeños", sector.bytes
+            detalle = "Se ven uno a uno en la lista al entrar en su grupo."
         corto = nombre if len(nombre) <= 42 else nombre[:39] + "..."
         total = self.arbol.bytes
-        if nodo is self.arbol and not isinstance(objetivo, anillos.Sector):
+        if nodo is self.arbol and not (sector or fila):
             # En la vista general el total siempre es el 100 %: interesa el uso.
             usada = memoria.ocupada(self.arbol)
             centro = (f"RAM en uso\n{memoria.formato(usada)} / {memoria.formato(total)}\n"
@@ -309,21 +459,54 @@ class Aplicacion:
         self.lienzo.itemconfigure(self.texto_centro, text=centro)
         texto = f"{nombre}: {memoria.formato(tam)}. {detalle}"
         # Sin nada bajo el ratón manda la fila elegida en la lista.
-        fila = self._fila_actual() if objetivo is None else None
-        if fila:
-            texto = f"{fila.nombre}: {memoria.formato(fila.bytes)}. {fila.detalle}"
+        elegida = self._fila_actual() if objetivo is None and not fila else None
+        if elegida:
+            texto = f"{elegida.nombre}: {memoria.formato(elegida.bytes)}. {elegida.detalle}"
         self.estado.configure(text=self.error or texto)
         self.lienzo.configure(cursor="hand2" if self._destino(objetivo) is not None
                               else "")
 
+    def _marcar_fila(self, clave):
+        for otra in self.lista.tag_has("encima"):
+            if otra != clave:
+                self.lista.item(otra, tags=())
+        if clave and self.lista.exists(clave):
+            self.lista.item(clave, tags=("encima",))
+
+    def _resaltar_fila(self, clave):
+        """Del nombre al anillo: marca el sector de la fila señalada."""
+        nodo = self._nodo_fila(clave)
+        if nodo is None:
+            self._resaltar(None)
+            return
+        primeros = [s for s in self.sectores if s.nivel == 1]
+        # Si es muy pequeño no tiene sector propio: se marca el que lo agrupa.
+        sector = (next((s for s in primeros if s.ruta == (clave,) and s.nodo), None)
+                  or next((s for s in primeros if s.nodo is None), None))
+        self._resaltar(sector, fila=nodo)
+
     def _mover(self, e):
         self.puntero = (e.x, e.y)
+        self.fila_raton = None
         objetivo = self._localizar(e.x, e.y)
         if objetivo is not self.bajo_raton:
             self._resaltar(objetivo)
+            if isinstance(objetivo, anillos.Sector) and objetivo.ruta \
+                    and self.lista.exists(objetivo.ruta[0]):
+                self.lista.see(objetivo.ruta[0])
 
     def _salir(self, _):
         self.puntero = None
+        self._resaltar(None)
+
+    def _mover_lista(self, e):
+        clave = self.lista.identify_row(e.y) or None
+        if clave != self.fila_raton:
+            self.fila_raton = clave
+            self._resaltar_fila(clave)
+
+    def _salir_lista(self, _):
+        self.fila_raton = None
         self._resaltar(None)
 
     # ------------------------------------------------------------ navegación
@@ -342,26 +525,21 @@ class Aplicacion:
         if claves == self.claves:
             return
         self.atras.append(self.claves)
-        self.adelante.clear()
         self.claves = claves
         self.refrescar()
 
     def ir_atras(self):
-        self._recorrer(self.atras, self.adelante)
-
-    def ir_adelante(self):
-        self._recorrer(self.adelante, self.atras)
-
-    def _recorrer(self, origen, destino):
         # Se saltan las entradas de grupos desaparecidos que darían la misma vista.
-        while origen:
-            camino = memoria.buscar_camino(self.arbol, origen.pop())
+        while self.atras:
+            camino = memoria.buscar_camino(self.arbol, self.atras.pop())
             claves = tuple(n.clave for n in camino[1:])
             if claves != self.claves:
-                destino.append(self.claves)
                 self.claves = claves
                 break
         self.refrescar()
+
+    def ir_inicio(self):
+        self.ir(())
 
     def subir(self):
         if self.claves:
@@ -425,7 +603,7 @@ class Aplicacion:
         return "break"  # que F10 no abra además el menú de la ventana
 
     def _menu(self, e, nodo, claves):
-        menu = tk.Menu(self.tk, tearoff=False)
+        menu = self.nuevo_menu()
         if nodo.hijos:
             menu.add_command(label="Centrar aquí", command=lambda: self.ir(claves))
         menu.add_command(label="Copiar nombre y tamaño", command=lambda: self._copiar(nodo))
@@ -441,15 +619,7 @@ class Aplicacion:
                 state="disabled" if (acciones.motivo_protegido(p)
                                      or acciones.es_critico(p.pid)) else "normal",
                 command=lambda: self._finalizar(p))
-        # Mientras el menú está abierto no se redibuja.
-        self.menu_abierto = True
-        try:
-            menu.tk_popup(e.x_root, e.y_root)
-        finally:
-            menu.grab_release()
-            self.menu_abierto = False
-            # En diferido: la orden elegida puede ejecutarse después.
-            self.tk.after(500, menu.destroy)
+        self._desplegar(menu, e.x_root, e.y_root)
 
     def _copiar(self, nodo):
         self.tk.clipboard_clear()
@@ -567,23 +737,15 @@ class Aplicacion:
             return
         ventana = self.acerca = tk.Toplevel(self.tk)
         ventana.title("Acerca de RamLight")
-        if self.novedades is not None:
-            activado = tk.BooleanVar(ventana, value=self.novedades.activado)
-            ttk.Checkbutton(
-                ventana, text="Buscar actualizaciones al abrir", variable=activado,
-                command=lambda: self.novedades.guardar(activado=activado.get())
-            ).pack(side="bottom", pady=(0, 10))
-            ventana.activado = activado  # Tk no guarda la referencia
-            ttk.Button(ventana, text="Buscar actualizaciones ahora",
-                       command=lambda: self.buscar_actualizaciones(manual=True)
-                       ).pack(side="bottom", pady=6)
+        ventana.configure(background=self.colores["ventana"])
         ventana.resizable(False, False)
         ventana.bind("<Escape>", lambda e: ventana.destroy())
+        ttk.Label(ventana, text=BANNER, font=("Consolas", 10), justify="left",
+                  padding=12).pack()
+        ttk.Label(ventana, text=f"Versión {VERSION}. Icono: Filelight, de KDE (LGPL).",
+                  padding=(12, 0, 12, 12), style="Tenue.TLabel").pack()
+        tema.barra_de_titulo(ventana, self.tema == "oscuro")
         ventana.focus_set()
-        tk.Label(ventana, text=f"Versión {VERSION}. Icono: Filelight, de KDE (LGPL).",
-                 padx=12).pack(side="bottom", pady=(0, 10))
-        tk.Label(ventana, text=BANNER, font=("Consolas", 10), justify="left",
-                 padx=12, pady=12).pack()
 
 
 def main():
@@ -607,7 +769,8 @@ def main():
         raiz.iconbitmap(default=ICONO)
     except tk.TclError:
         pass  # sin el fichero del icono se queda el de Tk
-    aplicacion = Aplicacion(raiz)
+    aplicacion = Aplicacion(raiz, tema.Preferencias(
+        os.path.join(CARPETA_REGISTRO, "preferencias.json")))
     aplicacion.activar_actualizaciones(actualizaciones.Estado(
         os.path.join(CARPETA_REGISTRO, "actualizaciones.json")))
     raiz.mainloop()

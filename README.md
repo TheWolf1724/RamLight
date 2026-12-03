@@ -19,14 +19,22 @@ Requiere Windows de 64 bits; probado en Windows 11.
 
 ## Uso
 
+A la izquierda, la lista de lo que hay en el nivel actual; a la derecha, los
+anillos. Al pasar el ratón por una fila se señala su sector, y al pasarlo por un
+sector se señala su fila.
+
 | Acción | Cómo |
 |---|---|
 | Entrar en un grupo | Clic en su sector, o doble clic en la lista |
 | Subir un nivel | Clic en el centro, botón Subir o Retroceso |
-| Atrás y adelante | Botones o Alt + flechas |
-| Detalle de un sector | Pasar el ratón por encima |
+| Volver a la vista anterior | Botón Atrás o Alt + flecha izquierda |
+| Ir al principio | Botón Vista general o Alt + Inicio |
+| Refrescar los datos | Botón Refrescar o F5; automático cada 3 s |
 | Menú (copiar, abrir ubicación, finalizar) | Botón derecho, tecla de menú o Mayús + F10 |
-| Actualizar los datos | F5; automático cada 3 s (se puede desactivar; se detiene minimizada) |
+| Tema, refresco automático, actualizaciones | Menú de los tres puntos |
+
+El tema sigue al color de Windows y cambia con él; en el menú se puede fijar
+claro u oscuro. Los cuadros de confirmación son los de Windows.
 
 ## Qué muestra
 
@@ -58,8 +66,8 @@ Al abrir, como mucho una vez al día, RamLight pregunta a GitHub por la última
 publicación. No envía datos tuyos ni usa credenciales. Si hay una versión nueva
 muestra un aviso con **Actualizar**, **Ver novedades** y **Omitir por ahora**
 (24 horas). Solo instala si lo pides y si el tamaño y el SHA-256 de la descarga
-coinciden con los publicados. En **Acerca de** puedes buscar en el momento o
-desactivar la búsqueda al abrir.
+coinciden con los publicados. En el menú de los tres puntos puedes buscar en el
+momento o desactivar la búsqueda al abrir.
 
 La huella protege la descarga frente a daños o cambios en el camino; como el
 instalador no está firmado, la confianza última está en la cuenta que publica.
@@ -83,6 +91,12 @@ Generar el `.exe` y el instalador (necesita PyInstaller e Inno Setup 6):
 
 Publicar: sube `VERSION` en `ramlight.py`, haz commit y ejecuta
 `publicar.ps1 -FicheroToken <ruta>`.
+
+Versiones `MAYOR.MEDIO.PEQUEÑO`: 1.0.0 para cambios grandes, 0.1.0 para medios y
+0.0.1 para pequeños.
+
+Los iconos de la interfaz se regeneran con `python herramientas/iconos.py`
+(necesita Pillow).
 
 ## Licencia
 

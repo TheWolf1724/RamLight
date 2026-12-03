@@ -3,13 +3,16 @@
 import os
 import subprocess
 import sys
+import tempfile
 import tkinter as tk
 import unittest
+from unittest import mock
 
 import acciones
 import anillos
 import memoria
 import ramlight
+import tema
 
 GB = 1 << 30
 
@@ -225,7 +228,7 @@ class Ventana(unittest.TestCase):
 
     def test_doble_clic_fuera_de_las_filas_no_navega(self):
         self.app.lista.focus("uso")
-        self.app._doble_clic(type("E", (), {"x": 5, "y": 5})())  # cabecera
+        self.app._doble_clic(type("E", (), {"x": 5, "y": 5000})())  # hueco
         self.assertEqual(self.app.claves, ())
 
     def test_minimizada_no_lee(self):
@@ -235,6 +238,101 @@ class Ventana(unittest.TestCase):
         self.raiz.update()
         self.app._ciclo()
         self.assertEqual(llamadas, [])
+
+
+class Diseno(unittest.TestCase):
+    def setUp(self):
+        self.leer = memoria.leer_muestra
+        memoria.leer_muestra = lambda: muestra(
+            [proceso(10, privada=3 * GB), proceso(11, privada=GB), proceso(12, "b.exe"),
+             proceso(13, "s.exe", 0, servicios=("Audio",))], GB, {10: GB})
+        self.raiz = tk.Tk()
+        self.app = ramlight.Aplicacion(self.raiz)
+        self.app.registrar = lambda texto: None
+        self.raiz.update()
+
+    def tearDown(self):
+        memoria.leer_muestra = self.leer
+        self.raiz.destroy()
+
+    def texto(self):
+        return self.app.lienzo.itemcget(self.app.texto_centro, "text")
+
+    def test_version_de_tres_numeros(self):
+        self.assertRegex(ramlight.VERSION, r"^\d+\.\d+\.\d+$")
+
+    def test_todo_nodo_tiene_icono(self):
+        for nodo in recorrer(self.app.arbol):
+            if nodo is self.app.arbol:
+                continue
+            for lado in (32, 40, 48, 64):
+                ruta = os.path.join(ramlight.ICONOS, f"{ramlight.icono_de(nodo)}_{lado}.png")
+                self.assertTrue(os.path.isfile(ruta), (nodo.clave, ruta))
+
+    def test_barra_sin_adelante_y_con_refrescar(self):
+        textos = [str(b.cget("text")) for b in self.app.btn_refrescar.master.winfo_children()
+                  if b.winfo_class() == "TButton"]
+        self.assertIn("Refrescar", textos)
+        self.assertNotIn("Adelante", textos)
+        self.assertNotIn("Actualizar", textos)
+
+    def test_del_anillo_a_la_lista(self):
+        sector = next(s for s in self.app.sectores if s.nivel == 3)
+        self.app._resaltar(sector)
+        self.assertEqual(self.app.lista.tag_has("encima"), (sector.ruta[0],))
+        self.app._resaltar(None)
+        self.assertEqual(self.app.lista.tag_has("encima"), ())
+
+    def test_de_la_lista_al_anillo(self):
+        self.app._resaltar_fila("uso")
+        self.assertEqual(self.app.bajo_raton.ruta, ("uso",))
+        self.assertGreater(len(self.app.resaltados), 1)
+        arco = self.app.arcos[id(self.app.bajo_raton)]
+        self.assertEqual(float(self.app.lienzo.itemcget(arco, "width")), 2)
+        self.assertIn("En uso", self.texto())
+        self.app._resaltar(None)
+        self.assertEqual(float(self.app.lienzo.itemcget(arco, "width")), 1)
+
+    def test_el_resaltado_sobrevive_al_refresco(self):
+        self.app.fila_raton = "uso"
+        self.app.actualizar()
+        self.assertEqual(self.app.lista.tag_has("encima"), ("uso",))
+
+    def test_atras_y_vista_general(self):
+        self.app.ir(("uso",))
+        self.app.ir(("uso", "apps"))
+        self.app.ir_inicio()
+        self.assertEqual(self.app.claves, ())
+        self.app.ir_atras()
+        self.assertEqual(self.app.claves, ("uso", "apps"))
+
+    def test_tema_manual_y_del_sistema(self):
+        for opcion in ("oscuro", "claro"):
+            self.app.elegir_tema(opcion)
+            self.assertEqual(self.app.lienzo.cget("background"),
+                             tema.PALETAS[opcion]["vista"])
+        with mock.patch.object(tema, "del_sistema", return_value="oscuro"):
+            self.app.elegir_tema("sistema")
+            self.assertEqual(self.app.tema, "oscuro")
+        with mock.patch.object(tema, "del_sistema", return_value="claro"):
+            self.app._ciclo()  # Windows cambia con el programa abierto
+            self.assertEqual(self.app.tema, "claro")
+
+    def test_preferencia_guardada(self):
+        with tempfile.TemporaryDirectory() as carpeta:
+            ruta = os.path.join(carpeta, "sub", "p.json")
+            tema.Preferencias(ruta).guardar_tema("oscuro")
+            self.assertEqual(tema.Preferencias(ruta).tema, "oscuro")
+            with open(ruta, "w") as f:
+                f.write('{"tema": "rosa"}')
+            self.assertEqual(tema.Preferencias(ruta).tema, "sistema")
+
+    def test_menu_principal(self):
+        menu = self.app.menu_principal()
+        etiquetas = [menu.entrycget(i, "label") for i in range(menu.index("end") + 1)
+                     if menu.type(i) != "separator"]
+        self.assertEqual(etiquetas, ["Tema", "Refresco automático (3 s)",
+                                     "Acerca de RamLight"])
 
 
 if __name__ == "__main__":

@@ -70,6 +70,7 @@ end;
 [UninstallDelete]
 Type: files; Name: "{localappdata}\RamLight\ramlight.log"
 Type: files; Name: "{localappdata}\RamLight\actualizaciones.json"
+Type: files; Name: "{localappdata}\RamLight\preferencias.json"
 Type: files; Name: "{localappdata}\RamLight\actualizaciones\RamLight-*-instalador.exe*"
 Type: dirifempty; Name: "{localappdata}\RamLight\actualizaciones"
 Type: dirifempty; Name: "{localappdata}\RamLight"

@@ -60,20 +60,22 @@ def sector_en(sectores, x, y, radio_centro, grosor):
     return None
 
 
-def color(sector, resaltado=False):
+def color(sector, resaltado=False, oscuro=False):
     """Color según el ángulo, como Filelight; los tipos sin uso van apagados."""
     tipo = sector.nodo.tipo if sector.nodo else "resto"
-    claridad = 0.0 if not resaltado else -0.12
     if tipo in ("libre", "reservada", "resto"):
-        base = {"libre": 0.88, "reservada": 0.55, "resto": 0.72}[tipo]
-        tono, saturacion, valor = 0.6, 0.04, base + claridad
+        base = ({"libre": 0.25, "reservada": 0.48, "resto": 0.36} if oscuro else
+                {"libre": 0.88, "reservada": 0.55, "resto": 0.72})[tipo]
+        tono, saturacion = 0.58, 0.08 if oscuro else 0.04
+        valor = base + ((0.16 if oscuro else -0.12) if resaltado else 0)
     else:
         tono = ((sector.inicio + sector.extension / 2) / 360) % 1
         saturacion = 0.62 - 0.08 * (sector.nivel - 1)
         if tipo == "cache":
             saturacion *= 0.35
-        valor = 0.88 + 0.03 * (sector.nivel - 1) + claridad
-        if resaltado:
+        valor = (0.74 if oscuro else 0.88) + 0.03 * (sector.nivel - 1)
+        if resaltado:  # más vivo en los dos temas
             saturacion += 0.2
+            valor += 0.2 if oscuro else -0.08
     r, g, b = colorsys.hsv_to_rgb(tono, min(1, saturacion), min(1, max(0, valor)))
     return f"#{int(r * 255):02x}{int(g * 255):02x}{int(b * 255):02x}"
