@@ -1,7 +1,0 @@
-El icono ramlight.ico es el icono de Filelight, extraído de filelight.exe.
-
-Filelight y su icono (tema Breeze Icons) son de la comunidad KDE.
-Breeze Icons se distribuye bajo la licencia GNU LGPL 3 o posterior:
-https://invent.kde.org/frameworks/breeze-icons
-
-RamLight no está afiliado con KDE ni respaldado por KDE.

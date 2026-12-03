@@ -132,11 +132,10 @@ Publicar: sube `VERSION` en `ramlight.py`, haz commit y ejecuta
 Versiones `MAYOR.MEDIO.PEQUEÑO`: 1.0.0 para cambios grandes, 0.1.0 para medios y
 0.0.1 para pequeños.
 
-Los iconos de la interfaz se regeneran con `python herramientas/iconos.py`
-(necesita Pillow). Las imágenes de este README, con `python docs/capturas.py`.
+El icono del programa y los de la interfaz se regeneran con
+`python herramientas/icono.py` y `python herramientas/iconos.py` (necesitan Pillow). Las imágenes de este README, con `python docs/capturas.py`.
 
 ## Licencia
 
-Código bajo licencia [MIT](LICENSE). El icono es el de Filelight, de la comunidad
-KDE (Breeze Icons, LGPL): ver [recursos/ICONO-LICENCIA.txt](recursos/ICONO-LICENCIA.txt).
-RamLight no está afiliado con KDE.
+Código e iconos propios, bajo licencia [MIT](LICENSE). La forma de usarlo se
+inspira en Filelight, de la comunidad KDE; RamLight no está afiliado con KDE.

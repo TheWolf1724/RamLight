@@ -894,7 +894,7 @@ class Aplicacion:
         ventana.bind("<Escape>", lambda e: ventana.destroy())
         ttk.Label(ventana, text=BANNER, font=("Consolas", 10), justify="left",
                   padding=12).pack()
-        ttk.Label(ventana, text=f"Versión {VERSION}. Icono: Filelight, de KDE (LGPL).",
+        ttk.Label(ventana, text=f"Versión {VERSION}. Licencia MIT.",
                   padding=(12, 0, 12, 12), style="Tenue.TLabel").pack()
         tema.barra_de_titulo(ventana, self.tema == "oscuro")
         dialogo.centrar(ventana, self.tk)

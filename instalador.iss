@@ -45,15 +45,16 @@ Name: "escritorio"; Description: "{cm:CreateDesktopIcon}"; Flags: unchecked
 [InstallDelete]
 ; Restos de una versión anterior que podrían cargarse junto a la nueva.
 Type: filesandordirs; Name: "{app}\_internal"; Check: YaEstabaRamLight
+; Licencias del icono anterior, que ya no se distribuye.
+Type: files; Name: "{app}\licencias\ICONO-LICENCIA.txt"; Check: YaEstabaRamLight
+Type: files; Name: "{app}\licencias\LGPL-3.0.txt"; Check: YaEstabaRamLight
+Type: files; Name: "{app}\licencias\GPL-3.0.txt"; Check: YaEstabaRamLight
 
 [Files]
 Source: "dist\RamLight\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "LICENSE"; DestDir: "{app}"
 ; Python y las bibliotecas que van dentro (Tcl/Tk, OpenSSL...). La pasa construir.ps1.
 Source: "{#LicenciaPython}"; DestDir: "{app}\licencias"; DestName: "PYTHON-LICENSE.txt"
-Source: "recursos\ICONO-LICENCIA.txt"; DestDir: "{app}\licencias"
-Source: "recursos\LGPL-3.0.txt"; DestDir: "{app}\licencias"
-Source: "recursos\GPL-3.0.txt"; DestDir: "{app}\licencias"
 
 [Icons]
 Name: "{autoprograms}\RamLight"; Filename: "{app}\RamLight.exe"; AppUserModelID: "TheWolf1724.RamLight"

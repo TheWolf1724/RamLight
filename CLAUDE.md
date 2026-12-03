@@ -15,6 +15,8 @@ publicación, pruebas y pendientes). No está en Git.
 - Diseño: parecido a Filelight (lista a la izquierda con iconos, resaltado enlazado
   con el anillo, paleta Breeze). `tema.py` claro/oscuro; iconos propios generados por
   `herramientas/iconos.py` en `recursos/iconos/`.
+- Icono del programa propio (anillos delante de un módulo de RAM, elegido por el
+  usuario): `herramientas/icono.py` genera `recursos/ramlight.ico`.
 - `memoria.py` lectura (NtQuerySystemInformation, PDH, SCM) y árbol; `anillos.py`
   geometría y color; `acciones.py` ubicación y finalizar; `actualizaciones.py`
   releases de GitHub; `dialogo.py` ventanas propias y centrado; `ramlight.py` ventana.
