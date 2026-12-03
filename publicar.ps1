@@ -38,14 +38,13 @@ try {
     # La credencial viaja en variables del proceso: ni en la línea de órdenes
     # ni en la configuración de Git ni en el gestor de credenciales.
     $basica = [Convert]::ToBase64String([Text.Encoding]::ASCII.GetBytes("x-access-token:$token"))
-    $env:GIT_CONFIG_COUNT = '2'
-    $env:GIT_CONFIG_KEY_0 = 'credential.helper'
-    $env:GIT_CONFIG_VALUE_0 = ''
-    $env:GIT_CONFIG_KEY_1 = 'http.https://github.com/.extraheader'
-    $env:GIT_CONFIG_VALUE_1 = "AUTHORIZATION: basic $basica"
+    $env:GIT_CONFIG_COUNT = '1'
+    $env:GIT_CONFIG_KEY_0 = 'http.https://github.com/.extraheader'
+    $env:GIT_CONFIG_VALUE_0 = "AUTHORIZATION: basic $basica"
     $env:GIT_TERMINAL_PROMPT = '0'
     if (-not (git remote | Where-Object { $_ -eq 'origin' })) { git remote add origin $url }
-    git push origin main
+    # credential.helper vacío va con -c: PowerShell borra las variables vacías.
+    git -c credential.helper= push origin main
     if ($LASTEXITCODE) { throw 'No se ha podido subir el código.' }
     $commit = git rev-parse HEAD
     $ErrorActionPreference = 'Stop'
