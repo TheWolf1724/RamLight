@@ -64,10 +64,12 @@ los procesos esenciales de Windows y los marcados como críticos.
 
 Al abrir, como mucho una vez al día, RamLight pregunta a GitHub por la última
 publicación. No envía datos tuyos ni usa credenciales. Si hay una versión nueva
-muestra un aviso con **Actualizar**, **Ver novedades** y **Omitir por ahora**
-(24 horas). Solo instala si lo pides y si el tamaño y el SHA-256 de la descarga
+muestra un aviso en la ventana. **Actualizar** abre una ventana con el progreso de
+la descarga, que se puede cancelar, y el paso de instalación; al terminar,
+RamLight se cierra y vuelve a abrirse. Solo instala si lo pides y si el tamaño y el SHA-256 de la descarga
 coinciden con los publicados. En el menú de los tres puntos puedes buscar en el
-momento o desactivar la búsqueda al abrir.
+momento (el resultado sale en esa ventana, con **Actualizar**, **Ver novedades** y
+**Omitir por ahora**) o desactivar la búsqueda al abrir.
 
 La huella protege la descarga frente a daños o cambios en el camino; como el
 instalador no está firmado, la confianza última está en la cuenta que publica.

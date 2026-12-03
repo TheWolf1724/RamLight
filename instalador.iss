@@ -67,6 +67,34 @@ begin
       Result := True;
 end;
 
+// Al actualizar, la ventana de progreso sale donde estaba RamLight.
+procedure Colocar;
+var
+  Centro: String;
+  Coma: Integer;
+begin
+  Centro := ExpandConstant('{param:CENTRO|}');
+  Coma := Pos(',', Centro);
+  if Coma > 0 then
+  begin
+    WizardForm.Left := StrToIntDef(Copy(Centro, 1, Coma - 1), 0) - WizardForm.Width div 2;
+    WizardForm.Top := StrToIntDef(Copy(Centro, Coma + 1, 12), 0) - WizardForm.Height div 2;
+  end;
+end;
+
+procedure CurPageChanged(CurPageID: Integer);
+begin
+  // Antes de mostrarse, Inno la centra en la pantalla principal.
+  if CurPageID = wpInstalling then
+    Colocar;
+end;
+
+procedure CurInstallProgressChanged(CurProgress, MaxProgress: Integer);
+begin
+  if CurProgress = 0 then
+    Colocar;
+end;
+
 [UninstallDelete]
 Type: files; Name: "{localappdata}\RamLight\ramlight.log"
 Type: files; Name: "{localappdata}\RamLight\actualizaciones.json"

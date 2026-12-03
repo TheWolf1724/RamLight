@@ -9,16 +9,17 @@ import time
 import tkinter as tk
 import traceback
 import webbrowser
-from tkinter import messagebox, ttk
+from tkinter import ttk
 
 import acciones
 import actualizaciones
 import anillos
+import dialogo
 import memoria
 import tema
 
 # MAYOR.MEDIO.PEQUEÑO: 1.0.0 cambios grandes, 0.1.0 medios, 0.0.1 pequeños.
-VERSION = "1.1.0"
+VERSION = "1.2.0"
 INTERVALO_MS = 3000
 AQUI = os.path.dirname(os.path.abspath(__file__))
 # Instalado como exe, el registro va a una carpeta del usuario siempre escribible.
@@ -84,7 +85,12 @@ class Aplicacion:
         self.vista = None         # claves que muestra la lista
         self.novedades = None     # Estado de actualizaciones; None = sin ellas
         self.publicacion = None
-        self.consultando = self.descargando = False
+        self.consultando = self.descargando = self.instalando = False
+        self.consulta_manual = False
+        self.dialogo = None       # ventana de actualización abierta
+        self.emergente = None     # confirmación o aviso abierto
+        self.cancelar = None      # detiene la descarga en curso
+        self.bajado = 0           # bytes recibidos; lo escribe el hilo
         self.resultados = queue.Queue()  # los hilos no tocan Tk
         self.geometria = (0, 0, 1, 1)
         self.automatico = tk.BooleanVar(value=True)
@@ -209,6 +215,10 @@ class Aplicacion:
         tema.barra_de_titulo(self.tk, nuevo == "oscuro")
         if self.acerca is not None and self.acerca.winfo_exists():
             self.acerca.destroy()
+        if self.dialogo is not None:
+            self.dialogo.pintar()
+        if self.emergente is not None:
+            self.emergente.pintar()
         self.dibujar()
 
     def elegir_tema(self, opcion):
@@ -628,18 +638,30 @@ class Aplicacion:
     def _finalizar(self, p):
         # La ruta ayuda a no confundir un programa con otro del mismo nombre.
         ruta = acciones.ruta_ejecutable(p.pid, p.creado) or "ruta no disponible"
-        if not messagebox.askyesno(
-                "Finalizar proceso",
-                f"¿Finalizar {memoria.limpiar(p.nombre)} (PID {p.pid})?\n"
-                f"{memoria.limpiar(ruta)}\n\n"
-                "Se perderá lo que no esté guardado.",
-                icon="warning", default="no"):
-            return
-        try:
-            acciones.finalizar(p)
-        except OSError as error:
-            messagebox.showerror("No se ha finalizado", str(error))
-        self.tk.after(300, self.actualizar)
+        def si():
+            self.cerrar_emergente()
+            try:
+                acciones.finalizar(p)
+            except OSError as error:
+                self._emergente("No se ha finalizado", str(error),
+                                (("Cerrar", self.cerrar_emergente),))
+            self.tk.after(300, self.actualizar)
+
+        # Cancelar va primero: es el que tiene el foco.
+        self._emergente(f"¿Finalizar {memoria.limpiar(p.nombre)} (PID {p.pid})?",
+                        f"{memoria.limpiar(ruta)}\n\nSe perderá lo que no esté guardado.",
+                        (("Cancelar", self.cerrar_emergente), ("Finalizar", si)))
+
+    def _emergente(self, titulo, detalle, botones):
+        self.cerrar_emergente()
+        self.emergente = dialogo.Dialogo(self, "RamLight", self.cerrar_emergente)
+        self.emergente.mostrar(titulo, detalle, botones=botones)
+        self.emergente.modal()
+
+    def cerrar_emergente(self):
+        if self.emergente is not None:
+            self.emergente.destruir()
+            self.emergente = None
 
     # ------------------------------------------------------------ actualizaciones
     def activar_actualizaciones(self, estado, comprobar=True):
@@ -661,31 +683,85 @@ class Aplicacion:
         try:
             al_terminar, resultado = self.resultados.get_nowait()
         except queue.Empty:
-            if self.consultando or self.descargando:
+            if (self.descargando and self.dialogo is not None
+                    and not self.cancelar.is_set()):
+                self.dialogo.progreso(self.bajado, self.publicacion.tamano)
+            if self.consultando or self.descargando or self.instalando:
                 self.tk.after(100, self._recoger)
             return
         al_terminar(*resultado)
 
+    def _dialogo(self):
+        """La ventana de actualización: la que haya, o una nueva."""
+        if self.dialogo is None:
+            self.dialogo = dialogo.Dialogo(self, "Actualizaciones", self.cerrar_dialogo)
+        return self.dialogo
+
+    def cerrar_dialogo(self):
+        if self.dialogo is None or self.instalando:
+            return  # con el instalador en marcha no hay vuelta atrás
+        if self.descargando:
+            self.cancelar.set()
+        self.consulta_manual = False
+        self.dialogo.destruir()
+        self.dialogo = None
+
     def buscar_actualizaciones(self, manual=False):
-        if self.consultando or self.descargando or self.novedades is None:
+        if self.novedades is None:
+            return
+        if self.descargando or self.instalando:
+            if manual and self.descargando and self.cancelar.is_set():
+                # El hilo cancelado aún no ha soltado la red: se busca al acabar.
+                self.consulta_manual = True
+                self._dialogo().mostrar(
+                    "Cancelando la descarga anterior...", barra=True,
+                    botones=(("Cerrar", self.cerrar_dialogo),))
+            elif self.dialogo is not None:
+                self.dialogo.al_frente()
+            return
+        if manual:
+            # Si ya había una búsqueda en marcha, ahora se enseña su resultado.
+            self.consulta_manual = True
+            self.aviso.pack_forget()
+            if self.dialogo is not None:
+                self.dialogo.al_frente()
+            self._dialogo().mostrar("Buscando actualizaciones...",
+                                    "Consultando las publicaciones en GitHub.",
+                                    barra=True, botones=(("Cerrar", self.cerrar_dialogo),))
+        if self.consultando:
             return
         self.consultando = True
-        self._en_segundo_plano(actualizaciones.consultar,
-                               lambda p, error: self._consultado(p, error, manual))
+        self._en_segundo_plano(actualizaciones.consultar, self._consultado)
 
-    def _consultado(self, publicacion, error, manual):
+    def _consultado(self, publicacion, error):
         self.consultando = False
+        manual, self.consulta_manual = self.consulta_manual, False
         self.novedades.anotar(error is None)
+        cerrar = ("Cerrar", self.cerrar_dialogo)
         if error:
             if manual:
-                messagebox.showerror("Actualizaciones", str(error))
+                self._dialogo().mostrar(
+                    "No se ha podido buscar", str(error), botones=(
+                        ("Reintentar", lambda: self.buscar_actualizaciones(True)), cerrar))
             return
         if publicacion and actualizaciones.es_nueva(publicacion.version, VERSION):
             self.publicacion = publicacion
-            if manual or not self.novedades.omitida():
+            if manual:
+                tamano = (f" La descarga ocupa {memoria.formato(publicacion.tamano)}."
+                          if publicacion.url else "")
+                self._dialogo().mostrar(
+                    f"Hay una versión nueva: {publicacion.version}",
+                    f"Tienes la {VERSION}.{tamano}", botones=(
+                        ("Actualizar" if self._instalable() else "Abrir la descarga",
+                         self.actualizar_programa),
+                        ("Ver novedades", self.ver_novedades),
+                        ("Omitir por ahora", self.omitir_version)))
+            elif not self.novedades.omitida():
                 self._avisar(f"Hay una versión nueva de RamLight: {publicacion.version}")
         elif manual:
-            messagebox.showinfo("Actualizaciones", f"Tienes la última versión ({VERSION}).")
+            self._dialogo().mostrar("RamLight está al día",
+                                    f"Tienes la última versión ({VERSION}).",
+                                    botones=(cerrar,))
 
     def _avisar(self, texto):
         self.aviso_texto.configure(text=texto)
@@ -694,49 +770,87 @@ class Aplicacion:
     def omitir_version(self):
         self.novedades.omitir()
         self.aviso.pack_forget()
+        self.cerrar_dialogo()
 
     def ver_novedades(self):
         webbrowser.open(actualizaciones.PAGINA)
 
-    def actualizar_programa(self):
-        if self.descargando or self.consultando or self.publicacion is None:
-            return
+    def _instalable(self):
         # Desde el código fuente no hay nada que instalar encima.
-        if not getattr(sys, "frozen", False) or not self.publicacion.url:
+        return bool(getattr(sys, "frozen", False) and self.publicacion.url)
+
+    def actualizar_programa(self):
+        if (self.descargando or self.instalando or self.consultando
+                or self.publicacion is None):
+            return
+        if not self._instalable():
             self.ver_novedades()
             return
-        self.descargando = True
-        self._ocupado(True)
-        self._avisar(f"Descargando RamLight {self.publicacion.version}...")
+        self.descargando, self.bajado = True, 0
+        cancelar = self.cancelar = threading.Event()
         publicacion = self.publicacion
+        self.aviso.pack_forget()
+        ventana = self._dialogo()
+        ventana.mostrar(f"Descargando RamLight {publicacion.version}",
+                        "Puedes seguir usando RamLight mientras tanto.", barra=True,
+                        botones=(("Cancelar", self.cerrar_dialogo),))
+        ventana.progreso(0, publicacion.tamano)
         carpeta = os.path.join(CARPETA_REGISTRO, "actualizaciones")
-        self._en_segundo_plano(
-            lambda: actualizaciones.descargar(publicacion, carpeta), self._descargado)
 
-    def _ocupado(self, si):
-        for boton in (self.btn_instalar, self.btn_omitir):
-            boton.state(["disabled" if si else "!disabled"])
+        def anotar(recibido):
+            self.bajado = recibido
+
+        self._en_segundo_plano(
+            lambda: actualizaciones.descargar(publicacion, carpeta, anotar, cancelar),
+            self._descargado)
 
     def _descargado(self, ruta, error):
         self.descargando = False
-        self._ocupado(False)
-        if error is None:
-            try:
-                actualizaciones.instalar(ruta)
-            except OSError as fallo:
-                error = f"No se ha podido abrir el instalador: {fallo}"
-        if error is None:
-            self.tk.destroy()  # el instalador sustituye los ficheros y vuelve a abrir
+        if self.cancelar.is_set():
+            # Cancelada, aunque hubiera llegado a completarse.
+            if self.consulta_manual:
+                self.buscar_actualizaciones(manual=True)
             return
+        if error is not None:
+            self._fallo_al_actualizar(error)
+            return
+        self.instalando = True
+        self._dialogo().mostrar(
+            "Instalando la actualización",
+            "Descarga comprobada. RamLight se cerrará y volverá a abrirse solo.",
+            barra=True)
+        # El instalador se coloca donde está RamLight.
+        centro = None
+        if self.tk.state() != "iconic":  # minimizada no tiene posición útil
+            centro = (self.tk.winfo_rootx() + self.tk.winfo_width() // 2,
+                      self.tk.winfo_rooty() + self.tk.winfo_height() // 2)
+        # Abrirlo puede tardar (antivirus): tampoco en este hilo.
+        self._en_segundo_plano(lambda: actualizaciones.instalar(ruta, centro),
+                               self._lanzado)
+
+    def _lanzado(self, _, error):
+        if error is not None:
+            self.instalando = False
+            self._fallo_al_actualizar(f"No se ha podido abrir el instalador: {error}")
+            return
+        # Un momento para que se lea el aviso; el instalador sustituye los
+        # ficheros y vuelve a abrir.
+        self.tk.after(1500, self.tk.destroy)
+
+    def _fallo_al_actualizar(self, error):
         self.registrar(f"Actualización: {error}\n")
-        self._avisar(str(error))
+        self._dialogo().mostrar("No se ha podido actualizar", str(error), botones=(
+            ("Reintentar", self.actualizar_programa), ("Cerrar", self.cerrar_dialogo)))
 
     def acerca_de(self):
         if self.acerca is not None and self.acerca.winfo_exists():
+            dialogo.centrar(self.acerca, self.tk)
             self.acerca.lift()
             return
         ventana = self.acerca = tk.Toplevel(self.tk)
+        ventana.withdraw()  # se enseña ya colocada
         ventana.title("Acerca de RamLight")
+        ventana.transient(self.tk)
         ventana.configure(background=self.colores["ventana"])
         ventana.resizable(False, False)
         ventana.bind("<Escape>", lambda e: ventana.destroy())
@@ -745,6 +859,8 @@ class Aplicacion:
         ttk.Label(ventana, text=f"Versión {VERSION}. Icono: Filelight, de KDE (LGPL).",
                   padding=(12, 0, 12, 12), style="Tenue.TLabel").pack()
         tema.barra_de_titulo(ventana, self.tema == "oscuro")
+        dialogo.centrar(ventana, self.tk)
+        ventana.deiconify()
         ventana.focus_set()
 
 

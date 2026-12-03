@@ -14,7 +14,9 @@ Repositorio público: https://github.com/TheWolf1724/RamLight
   `herramientas/iconos.py` en `recursos/iconos/`.
 - `memoria.py` lectura (NtQuerySystemInformation, PDH, SCM) y árbol; `anillos.py`
   geometría y color; `acciones.py` ubicación y finalizar; `actualizaciones.py`
-  releases de GitHub; `ramlight.py` ventana.
+  releases de GitHub; `dialogo.py` ventana de actualización; `ramlight.py` ventana.
+- La descarga y el lanzamiento del instalador van en hilos; los hilos no tocan Tk
+  (cola `resultados` y atributos que lee `_recoger`).
 - Los contadores PDH se piden con su nombre en inglés (Windows está en es-ES).
 - No relajar las protecciones de `acciones.py` (sesión 0, críticos, hora de creación)
   ni las de `actualizaciones.py` (HTTPS, dirección del repo, tamaño y SHA-256).

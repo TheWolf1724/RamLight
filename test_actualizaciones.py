@@ -5,6 +5,7 @@ import http.client
 import io
 import os
 import tempfile
+import threading
 import tkinter as tk
 import unittest
 import urllib.error
@@ -113,12 +114,36 @@ class Descargar(unittest.TestCase):
             self.assertEqual(os.listdir(self.carpeta), [])
 
 
+class Progreso(unittest.TestCase):
+    setUp, tearDown = Descargar.setUp, Descargar.tearDown
+
+    def test_progreso_y_cancelar_a_medias(self):
+        vistos, cancelar = [], threading.Event()
+
+        def anotar(recibido):
+            vistos.append(recibido)
+            cancelar.set()
+
+        respuesta = Respuesta(CUERPO)
+        respuesta.read = mock.Mock(side_effect=[CUERPO[:100], CUERPO[100:], b""])
+        with mock.patch.object(act, "_abrir", return_value=respuesta):
+            with self.assertRaises(act.Cancelada):
+                act.descargar(act.interpretar(release()), self.carpeta, anotar, cancelar)
+        self.assertEqual([100], vistos)
+        self.assertEqual([], os.listdir(self.carpeta))
+
+
 class Instalar(unittest.TestCase):
     def test_orden_y_entorno(self):
         with mock.patch.object(act.subprocess, "Popen") as popen:
             act.instalar("x.exe")
         self.assertIn("/RELANZAR", popen.call_args.args[0])
         self.assertEqual(popen.call_args.kwargs["env"]["PYINSTALLER_RESET_ENVIRONMENT"], "1")
+
+    def test_posicion_de_la_ventana_del_instalador(self):
+        with mock.patch.object(act.subprocess, "Popen") as popen:
+            act.instalar("x.exe", (-700, 300))
+        self.assertIn("/CENTRO=-700,300", popen.call_args.args[0])
 
 
 class Preferencias(unittest.TestCase):
@@ -201,7 +226,9 @@ class Aviso(unittest.TestCase):
             self.app.omitir_version()
             self.assertFalse(self.visible())
             self.app.buscar_actualizaciones(manual=True)
-            self.esperar(self.visible)
+            self.esperar(lambda: not self.app.consultando)
+        self.assertIn("9.0.0", self.titulo())
+        self.assertFalse(self.visible())  # solo la ventana, no ventana y franja
 
     def test_al_dia_no_avisa(self):
         with mock.patch.object(act, "consultar", return_value=None):
@@ -210,16 +237,117 @@ class Aviso(unittest.TestCase):
         self.assertFalse(self.visible())
         self.assertFalse(self.estado.toca())
 
-    def test_fallo_al_descargar_no_cierra_la_aplicacion(self):
+    def titulo(self):
+        return self.app.dialogo.titulo.cget("text")
+
+    def botones(self):
+        return [b.cget("text") for b in self.app.dialogo.botones.winfo_children()]
+
+    def preparar(self):
         self.app.publicacion = act.interpretar(release("9.0.0"))
         self.app.activar_actualizaciones(self.estado, comprobar=False)
-        with mock.patch.object(ramlight.sys, "frozen", True, create=True), \
-                mock.patch.object(act, "descargar", side_effect=act.ErrorActualizacion("no coincide")), \
+        congelada = mock.patch.object(ramlight.sys, "frozen", True, create=True)
+        congelada.start()
+        self.addCleanup(congelada.stop)
+
+    def test_la_busqueda_manual_se_ve_mientras_dura(self):
+        seguir = threading.Event()
+        self.app.activar_actualizaciones(self.estado, comprobar=False)
+        with mock.patch.object(act, "consultar", side_effect=lambda: seguir.wait(5) and None):
+            self.app.buscar_actualizaciones(manual=True)
+            self.raiz.update()
+            self.assertIn("Buscando", self.titulo())
+            self.assertTrue(self.app.dialogo.barra.winfo_manager())
+            seguir.set()
+            self.esperar(lambda: not self.app.consultando)
+        self.assertIn("al día", self.titulo())
+        self.assertFalse(self.app.dialogo.barra.winfo_manager())
+
+    def test_fallo_al_buscar_ofrece_reintentar(self):
+        self.app.activar_actualizaciones(self.estado, comprobar=False)
+        error = act.ErrorActualizacion("sin red")
+        with mock.patch.object(act, "consultar", side_effect=error):
+            self.app.buscar_actualizaciones(manual=True)
+            self.esperar(lambda: not self.app.consultando)
+        self.assertEqual("sin red", self.app.dialogo.detalle.cget("text"))
+        self.assertIn("Reintentar", self.botones())
+
+    def test_progreso_e_instalador_fuera_del_hilo_de_la_ventana(self):
+        self.preparar()
+        seguir, hilos = threading.Event(), []
+
+        def descarga(publicacion, carpeta, progreso, cancelar):
+            progreso(publicacion.tamano // 2)
+            seguir.wait(5)
+            return "instalador.exe"
+
+        def instalar(ruta, centro):
+            hilos.append(threading.current_thread())
+
+        with mock.patch.object(act, "descargar", side_effect=descarga), \
+                mock.patch.object(act, "instalar", side_effect=instalar), \
+                mock.patch.object(self.app.tk, "destroy") as cerrar:
+            self.app.actualizar_programa()
+            self.esperar(lambda: float(self.app.dialogo.barra.cget("value")) > 40
+                         and self.app.dialogo.cifras.winfo_manager())
+            self.assertIn("50 %", self.app.dialogo.cifras.cget("text"))
+            seguir.set()
+            self.esperar(lambda: cerrar.called)
+        self.assertIsNot(threading.main_thread(), hilos[0])
+        self.assertIn("Instalando", self.titulo())
+        self.app.cerrar_dialogo()  # ya no se puede cerrar
+        self.assertIsNotNone(self.app.dialogo)
+
+    def test_minimizada_no_manda_posicion_al_instalador(self):
+        self.preparar()
+        with mock.patch.object(act, "descargar", return_value="x.exe"),                 mock.patch.object(act, "instalar") as instalar,                 mock.patch.object(self.app.tk, "state", return_value="iconic"),                 mock.patch.object(self.app.tk, "destroy") as cerrar:
+            self.app.actualizar_programa()
+            self.esperar(lambda: cerrar.called)
+        instalar.assert_called_once_with("x.exe", None)
+
+    def test_cancelar_no_instala(self):
+        self.preparar()
+
+        def descarga(publicacion, carpeta, progreso, cancelar):
+            cancelar.wait(5)
+            raise act.Cancelada("Descarga cancelada.")
+
+        with mock.patch.object(act, "descargar", side_effect=descarga), \
+                mock.patch.object(act, "instalar") as instalar:
+            self.app.actualizar_programa()
+            self.app.cerrar_dialogo()
+            self.esperar(lambda: not self.app.descargando)
+        instalar.assert_not_called()
+        self.assertIsNone(self.app.dialogo)
+
+    def test_buscar_justo_despues_de_cancelar(self):
+        self.preparar()
+        soltar = threading.Event()
+
+        def descarga(publicacion, carpeta, progreso, cancelar):
+            soltar.wait(5)  # red parada: tarda en enterarse
+            raise act.Cancelada("Descarga cancelada.")
+
+        with mock.patch.object(act, "descargar", side_effect=descarga),                 mock.patch.object(act, "consultar", return_value=None) as consultar:
+            self.app.actualizar_programa()
+            self.app.cerrar_dialogo()
+            self.app.buscar_actualizaciones(manual=True)
+            self.assertIn("Cancelando", self.titulo())
+            consultar.assert_not_called()
+            soltar.set()
+            self.esperar(lambda: not self.app.descargando and not self.app.consultando)
+        self.assertIn("al día", self.titulo())
+
+    def test_fallo_al_descargar_no_cierra_la_aplicacion(self):
+        self.preparar()
+        error = act.ErrorActualizacion("no coincide")
+        with mock.patch.object(act, "descargar", side_effect=error), \
                 mock.patch.object(act, "instalar") as instalar:
             self.app.actualizar_programa()
             self.esperar(lambda: not self.app.descargando)
         instalar.assert_not_called()
-        self.assertIn("no coincide", self.app.aviso_texto.cget("text"))
+        self.assertEqual("no coincide", self.app.dialogo.detalle.cget("text"))
+        self.assertIn("Reintentar", self.botones())
 
 
 if __name__ == "__main__":

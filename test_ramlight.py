@@ -258,6 +258,42 @@ class Diseno(unittest.TestCase):
     def texto(self):
         return self.app.lienzo.itemcget(self.app.texto_centro, "text")
 
+    def assertCentrada(self, ventana):
+        self.raiz.update()
+        p = self.raiz
+        for eje, medida in (("x", "width"), ("y", "height")):
+            centro = [getattr(v, f"winfo_root{eje}")() + getattr(v, f"winfo_{medida}")() / 2
+                      for v in (p, ventana)]
+            self.assertLess(abs(centro[0] - centro[1]), 60, eje)
+
+    def test_ventanas_centradas_sobre_la_aplicacion(self):
+        self.raiz.geometry("900x600+60+70")
+        self.raiz.update()
+        self.app.acerca_de()
+        self.assertCentrada(self.app.acerca)
+        self.raiz.geometry("+300+200")
+        self.raiz.update()
+        self.app.acerca_de()  # ya abierta: vuelve al centro
+        self.assertCentrada(self.app.acerca)
+        self.app._emergente("t", "texto", (("Cerrar", self.app.cerrar_emergente),))
+        self.assertCentrada(self.app.emergente.ventana)
+        self.app.cerrar_emergente()
+
+    def test_finalizar_pide_confirmacion_y_cancelar_no_finaliza(self):
+        p = self.app.arbol.hijos[0]
+        while not p.proceso:
+            p = p.hijos[0]
+        with mock.patch.object(acciones, "finalizar") as finalizar:
+            self.app._finalizar(p.proceso)
+            botones = self.app.emergente.botones.winfo_children()
+            self.assertEqual(["Cancelar", "Finalizar"], [b.cget("text") for b in botones])
+            botones[0].invoke()
+            finalizar.assert_not_called()
+            self.assertIsNone(self.app.emergente)
+            self.app._finalizar(p.proceso)
+            self.app.emergente.botones.winfo_children()[1].invoke()
+        finalizar.assert_called_once_with(p.proceso)
+
     def test_version_de_tres_numeros(self):
         self.assertRegex(ramlight.VERSION, r"^\d+\.\d+\.\d+$")
 

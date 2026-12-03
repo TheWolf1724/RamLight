@@ -31,6 +31,10 @@ class ErrorActualizacion(Exception):
     """Fallo con un mensaje que se puede enseñar al usuario."""
 
 
+class Cancelada(ErrorActualizacion):
+    """El usuario ha detenido la descarga."""
+
+
 @dataclass
 class Publicacion:
     version: str
@@ -102,8 +106,12 @@ def consultar():
     return interpretar(datos)
 
 
-def descargar(publicacion, carpeta):
-    """Descarga el instalador, lo verifica y devuelve su ruta."""
+def descargar(publicacion, carpeta, progreso=None, cancelar=None):
+    """Descarga el instalador, lo verifica y devuelve su ruta.
+
+    progreso(bytes_recibidos) se llama tras cada bloque; cancelar es un
+    threading.Event que detiene la descarga.
+    """
     if not publicacion.url:
         raise ErrorActualizacion("Esta versión no trae un instalador verificable.")
     destino = os.path.join(carpeta, nombre_instalador(publicacion.version))
@@ -116,11 +124,18 @@ def descargar(publicacion, carpeta):
         huella, recibido = hashlib.sha256(), 0
         with _abrir(publicacion.url, 30) as respuesta, open(parcial, "wb") as fichero:
             while bloque := respuesta.read(1 << 16):
+                if cancelar is not None and cancelar.is_set():
+                    break
                 recibido += len(bloque)
                 if recibido > publicacion.tamano:
                     break
                 huella.update(bloque)
                 fichero.write(bloque)
+                if progreso is not None:
+                    progreso(recibido)
+        if cancelar is not None and cancelar.is_set():
+            os.remove(parcial)
+            raise Cancelada("Descarga cancelada.")
         if recibido != publicacion.tamano or huella.hexdigest() != publicacion.sha256:
             os.remove(parcial)
             raise ErrorActualizacion("La descarga no coincide con la publicada; "
@@ -136,10 +151,13 @@ def descargar(publicacion, carpeta):
     return destino
 
 
-def instalar(ruta):
+def instalar(ruta, centro=None):
     """Lanza el instalador en modo silencioso; la aplicación debe cerrarse ya."""
-    subprocess.Popen([ruta, "/SILENT", "/SUPPRESSMSGBOXES", "/NORESTART",
-                      "/CLOSEAPPLICATIONS", "/NORESTARTAPPLICATIONS", "/RELANZAR"],
+    orden = [ruta, "/SILENT", "/SUPPRESSMSGBOXES", "/NORESTART",
+             "/CLOSEAPPLICATIONS", "/NORESTARTAPPLICATIONS", "/RELANZAR"]
+    if centro:  # dónde poner la ventana de progreso
+        orden.append(f"/CENTRO={int(centro[0])},{int(centro[1])}")
+    subprocess.Popen(orden,
                      # La aplicación que reabre el instalador es otra instancia:
                      # no debe heredar el entorno de PyInstaller de esta.
                      env={**os.environ, "PYINSTALLER_RESET_ENVIRONMENT": "1"})

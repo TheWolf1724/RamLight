@@ -107,6 +107,10 @@ def estilos(c, escala):
                 troughcolor=c["vista"], bordercolor=c["vista"],
                 lightcolor=c["barra"], darkcolor=c["barra"])
     e.map("Vertical.TScrollbar", background=[("active", c["borde"])])
+    e.configure("Horizontal.TProgressbar", background=c["acento"],
+                troughcolor=c["barra"], bordercolor=c["borde"],
+                lightcolor=c["acento"], darkcolor=c["acento"])
+    e.configure("Titulo.TLabel", font=("Segoe UI", 11, "bold"))
     e.configure("TPanedwindow", background=c["borde"])
     e.configure("Sash", sashthickness=int(5 * escala), background=c["borde"],
                 lightcolor=c["borde"], bordercolor=c["borde"])
