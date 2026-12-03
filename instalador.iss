@@ -1,0 +1,75 @@
+﻿; R A M L I G H T  -  instalador (Inno Setup 6)
+; Autor: TheWolf1724
+; Se compila con construir.ps1, que pasa la versión.
+
+[Setup]
+AppId={{47FEB88D-0A7D-4090-B093-C80C6DE0D772}
+AppName=RamLight
+AppVersion={#Version}
+AppPublisher=TheWolf1724
+AppPublisherURL=https://github.com/TheWolf1724/RamLight
+AppUpdatesURL=https://github.com/TheWolf1724/RamLight/releases
+VersionInfoVersion={#Version}
+LicenseFile=LICENSE
+DefaultDirName={autopf}\RamLight
+DefaultGroupName=RamLight
+DisableProgramGroupPage=yes
+; Carpeta fija: [InstallDelete] nunca puede caer en la de otro programa.
+DisableDirPage=yes
+UsePreviousAppDir=no
+; Para el usuario actual: no pide administrador.
+PrivilegesRequired=lowest
+ArchitecturesAllowed=x64compatible
+ArchitecturesInstallIn64BitMode=x64compatible
+OutputDir=dist
+OutputBaseFilename=RamLight-{#Version}-instalador
+SetupIconFile=recursos\ramlight.ico
+UninstallDisplayIcon={app}\RamLight.exe
+WizardStyle=modern
+Compression=lzma2
+SolidCompression=yes
+CloseApplications=yes
+
+[Languages]
+Name: "es"; MessagesFile: "compiler:Languages\Spanish.isl"
+
+[Tasks]
+Name: "escritorio"; Description: "{cm:CreateDesktopIcon}"; Flags: unchecked
+
+[InstallDelete]
+; Restos de una versión anterior que podrían cargarse junto a la nueva.
+Type: filesandordirs; Name: "{app}\_internal"
+
+[Files]
+Source: "dist\RamLight\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "LICENSE"; DestDir: "{app}"
+Source: "recursos\ICONO-LICENCIA.txt"; DestDir: "{app}\licencias"
+Source: "recursos\LGPL-3.0.txt"; DestDir: "{app}\licencias"
+Source: "recursos\GPL-3.0.txt"; DestDir: "{app}\licencias"
+
+[Icons]
+Name: "{autoprograms}\RamLight"; Filename: "{app}\RamLight.exe"; AppUserModelID: "TheWolf1724.RamLight"
+Name: "{autodesktop}\RamLight"; Filename: "{app}\RamLight.exe"; AppUserModelID: "TheWolf1724.RamLight"; Tasks: escritorio
+
+[Run]
+Filename: "{app}\RamLight.exe"; Description: "{cm:LaunchProgram,RamLight}"; Flags: nowait postinstall skipifsilent
+; Al actualizar desde la propia aplicación se vuelve a abrir.
+Filename: "{app}\RamLight.exe"; Flags: nowait; Check: Relanzar
+
+[Code]
+function Relanzar: Boolean;
+var
+  I: Integer;
+begin
+  Result := False;
+  for I := 1 to ParamCount do
+    if CompareText(ParamStr(I), '/RELANZAR') = 0 then
+      Result := True;
+end;
+
+[UninstallDelete]
+Type: files; Name: "{localappdata}\RamLight\ramlight.log"
+Type: files; Name: "{localappdata}\RamLight\actualizaciones.json"
+Type: files; Name: "{localappdata}\RamLight\actualizaciones\RamLight-*-instalador.exe*"
+Type: dirifempty; Name: "{localappdata}\RamLight\actualizaciones"
+Type: dirifempty; Name: "{localappdata}\RamLight"
